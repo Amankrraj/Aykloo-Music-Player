@@ -1,0 +1,6 @@
+{
+  "name": "Auris",
+  "description": "An interactive lossless-inspired music streaming and download web player with dynamic album-art color theming and cloud-synced playlists.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
