@@ -104,6 +104,7 @@ export function issueOAuthState(res: Response): string {
     httpOnly: true,
     secure: true,
     sameSite: 'none',
+    partitioned: true,
     path: '/auth/callback',
     maxAge: STATE_TTL_MS,
   });
@@ -119,6 +120,7 @@ export function consumeOAuthState(req: Request, res: Response, state: string): b
     httpOnly: true,
     secure: true,
     sameSite: 'none',
+    partitioned: true,
     path: '/auth/callback',
   });
 
@@ -147,6 +149,7 @@ export function createSpotifySession(res: Response, session: Omit<SpotifySession
     httpOnly: true,
     secure: true,
     sameSite: 'none',
+    partitioned: true,
     path: '/',
     maxAge: SESSION_TTL_MS,
   });
@@ -178,6 +181,7 @@ export function deleteSpotifySession(req: Request, res: Response): void {
     httpOnly: true,
     secure: true,
     sameSite: 'none',
+    partitioned: true,
     path: '/',
   });
 }
@@ -233,11 +237,17 @@ export function isSameTrustedOrigin(req: Request): boolean {
   if (!originHeader) return false;
   try {
     const expectedOrigin = new URL(getAppUrl()).origin;
-    const incomingOrigin = new URL(originHeader).origin;
+    const incomingUrl = new URL(originHeader);
+    const incomingOrigin = incomingUrl.origin;
     if (incomingOrigin === expectedOrigin) return true;
-    // Allow local dev origin fallback when APP_URL is default localhost
-    const hostHeader = typeof req.headers.host === 'string' ? req.headers.host : '';
-    if (hostHeader && incomingOrigin === `${req.protocol}://${hostHeader}`) return true;
+    // Match reverse-proxy X-Forwarded-Host or direct Host header
+    const forwardedHost =
+      typeof req.headers['x-forwarded-host'] === 'string'
+        ? req.headers['x-forwarded-host'].split(',')[0].trim()
+        : '';
+    const hostHeader = typeof req.headers.host === 'string' ? req.headers.host.trim() : '';
+    if (forwardedHost && incomingUrl.host === forwardedHost) return true;
+    if (hostHeader && incomingUrl.host === hostHeader) return true;
     return false;
   } catch {
     return false;
@@ -245,11 +255,16 @@ export function isSameTrustedOrigin(req: Request): boolean {
 }
 
 export function renderOAuthCallbackHtml(success: boolean, errorMessage?: string): string {
-  const payload = JSON.stringify(
+  const safePayload = JSON.stringify(
     success
       ? { type: 'OAUTH_AUTH_SUCCESS' }
-      : { type: 'OAUTH_AUTH_ERROR', error: errorMessage || 'Spotify authorization failed' }
-  );
+      : { type: 'OAUTH_AUTH_ERROR', error: String(errorMessage || 'Spotify authorization failed').slice(0, 200) }
+  )
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
   const statusText = success
     ? 'Spotify connected! Returning to Aykloo...'
     : 'Could not complete Spotify connection.';
@@ -289,7 +304,7 @@ export function renderOAuthCallbackHtml(success: boolean, errorMessage?: string)
   </div>
   <script>
     (function () {
-      var msg = ${payload};
+      var msg = ${safePayload};
       try {
         if (window.opener && !window.opener.closed) {
           window.opener.postMessage(msg, window.location.origin);

@@ -3,6 +3,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -24,6 +25,7 @@ import type {
 
 export type EqPreset = 'Flat' | 'Warm Bass' | 'Studio Clarity' | 'Vocal Boost' | 'Late Night';
 export type PlayerCardLayout = 'auto' | 'vertical' | 'horizontal';
+export type QueueActionResult = 'added' | 'playing' | 'exists' | 'current';
 
 const EQ_BANDS_HZ = [60, 250, 1000, 4000, 12000];
 const EQ_PRESET_GAINS: Record<EqPreset, number[]> = {
@@ -74,7 +76,12 @@ interface AudioPlayerContextValue {
   toggleMute: () => void;
   toggleShuffle: () => void;
   cycleRepeat: () => void;
-  enqueueTrack: (track: Track) => void;
+  enqueueTrack: (track: Track) => QueueActionResult;
+  playNextInQueue: (track: Track) => QueueActionResult;
+  playTrackAtIndex: (index: number) => void;
+  reorderQueue: (fromIndex: number, toIndex: number) => void;
+  removeFromQueue: (index: number) => void;
+  clearUpcomingQueue: () => void;
   offlineTracks: CachedTrackRecord[];
   offlineTrackIds: Set<string>;
   downloadingIds: Set<string>;
@@ -92,6 +99,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
   const audioCtxRef = useRef<AudioContext | null>(null);
   const eqFiltersRef = useRef<BiquadFilterNode[]>([]);
   const vocalNotchRef = useRef<BiquadFilterNode | null>(null);
+  const playRequestIdRef = useRef<number>(0);
 
   const [queue, setQueue] = useState<Track[]>([]);
   const [currentIndex, setCurrentIndex] = useState<number>(-1);
@@ -102,7 +110,7 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
   const [duration, setDuration] = useState(0);
   const [volume, setVolumeState] = useState(0.85);
   const [isMuted, setIsMuted] = useState(false);
-  const [shuffle, setShuffle] = useState(false);
+  const [shuffle, setShuffle] = useState(true);
   const [repeat, setRepeat] = useState<RepeatMode>('off');
   const [eqPreset, setEqPreset] = useState<EqPreset>('Flat');
   const [singMode, setSingMode] = useState(false);
@@ -205,6 +213,8 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     const root = document.documentElement;
     root.style.setProperty('--auris-accent', palette.accentHex);
     root.style.setProperty('--auris-accent-rgb', palette.accentRgb);
+    root.style.setProperty('--auris-secondary-rgb', palette.secondaryRgb);
+    root.style.setProperty('--auris-aura-core-rgb', palette.auraCoreRgb);
     root.style.setProperty('--auris-accent-contrast', palette.contrastText);
     root.style.setProperty('--auris-glow-primary', palette.glowPrimary);
     root.style.setProperty('--auris-glow-secondary', palette.glowSecondary);
@@ -270,6 +280,9 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     const audio = audioRef.current;
     if (!audio) return;
 
+    const requestId = ++playRequestIdRef.current;
+    const isStale = () => playRequestIdRef.current !== requestId;
+
     ensureAudioGraph();
     if (audioCtxRef.current?.state === 'suspended') {
       audioCtxRef.current.resume().catch(() => {});
@@ -285,35 +298,54 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
       objectUrlRef.current = null;
     }
 
+    const attemptStream = async (streamUrl: string) => {
+      audio.removeAttribute('crossorigin');
+      audio.src = streamUrl;
+      audio.load();
+      audio.volume = automixEnabled ? Math.min(volume, 0.25) : volume;
+      await audio.play();
+    };
+
     try {
       const cached = await getOfflineTrack(track.id);
+      if (isStale()) return;
+
       if (cached && cached.blob) {
         audio.removeAttribute('crossorigin');
         const blobUrl = URL.createObjectURL(cached.blob);
         objectUrlRef.current = blobUrl;
         audio.src = blobUrl;
+        audio.load();
+        audio.volume = automixEnabled ? Math.min(volume, 0.25) : volume;
+        await audio.play();
       } else {
         if (!track.streamUrl) {
           throw new Error('Local audio data unavailable');
         }
-        audio.crossOrigin = 'anonymous';
-        audio.src = track.streamUrl;
+        try {
+          await attemptStream(track.streamUrl);
+        } catch (firstErr) {
+          if (isStale()) return;
+          const errName = firstErr instanceof DOMException ? firstErr.name : '';
+          if (errName === 'AbortError' || errName === 'NotAllowedError') {
+            throw firstErr;
+          }
+          // Automatic retry once forcing fresh upstream media URL resolution
+          const sep = track.streamUrl.includes('?') ? '&' : '?';
+          await attemptStream(`${track.streamUrl}${sep}retry=1`);
+        }
       }
 
-      audio.load();
-      if (automixEnabled) {
-        audio.volume = Math.min(volume, 0.25);
-      } else {
-        audio.volume = volume;
-      }
-      await audio.play();
+      if (isStale()) return;
       setIsPlaying(true);
+      setAudioError(null);
       setPlayHistory((prev) => [track, ...prev.filter((item) => item.id !== track.id)].slice(0, 40));
 
       if (automixEnabled && !isMuted) {
         const start = performance.now();
         const rampMs = 900;
         const step = (now: number) => {
+          if (isStale()) return;
           const t = Math.min(1, (now - start) / rampMs);
           if (audioRef.current) {
             audioRef.current.volume = Math.min(volume, 0.25 + (volume - 0.25) * t);
@@ -322,10 +354,17 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
         };
         requestAnimationFrame(step);
       }
-    } catch {
+    } catch (err) {
+      if (isStale()) return;
+      const errName = err instanceof DOMException ? err.name : '';
+      if (errName === 'AbortError') return;
       setIsPlaying(false);
       setIsBuffering(false);
-      setAudioError('Unable to stream this track right now. Try another song or download it.');
+      if (errName === 'NotAllowedError') {
+        setAudioError('Tap Play to start audio.');
+      } else {
+        setAudioError('Unable to stream this track right now. Try another song or download it.');
+      }
     }
   }, [ensureAudioGraph, automixEnabled, volume, isMuted]);
 
@@ -449,19 +488,126 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
   }, []);
 
   const enqueueTrack = useCallback(
-    (track: Track) => {
-      setQueue((prev) => {
-        if (prev.some((t) => t.id === track.id)) return prev;
-        return [...prev, track];
-      });
+    (track: Track): QueueActionResult => {
+      if (queue.length === 0 || currentIndex < 0) {
+        playTrack(track, [track], 'Play Queue');
+        return 'playing';
+      }
+      if (queue[currentIndex]?.id === track.id) return 'current';
+      if (queue.some((t) => t.id === track.id)) return 'exists';
+      setQueue((prev) => (prev.some((t) => t.id === track.id) ? prev : [...prev, track]));
+      return 'added';
     },
-    []
+    [queue, currentIndex, playTrack]
   );
+
+  const playNextInQueue = useCallback(
+    (track: Track): QueueActionResult => {
+      if (queue.length === 0 || currentIndex < 0) {
+        playTrack(track, [track], 'Play Queue');
+        return 'playing';
+      }
+      if (queue[currentIndex]?.id === track.id) return 'current';
+
+      const existingIdx = queue.findIndex((t) => t.id === track.id);
+      const nextQueue = existingIdx >= 0 ? queue.filter((_, i) => i !== existingIdx) : [...queue];
+      const adjustedCurrentIdx =
+        existingIdx >= 0 && existingIdx < currentIndex ? currentIndex - 1 : currentIndex;
+      const insertAt = Math.min(nextQueue.length, adjustedCurrentIdx + 1);
+      nextQueue.splice(insertAt, 0, track);
+
+      setQueue(nextQueue);
+      if (adjustedCurrentIdx !== currentIndex) {
+        setCurrentIndex(adjustedCurrentIdx);
+      }
+      return 'added';
+    },
+    [queue, currentIndex, playTrack]
+  );
+
+  // Prefetch adjacent track artwork so swipe-to-skip feels instant
+  useEffect(() => {
+    if (queue.length <= 1 || currentIndex < 0) return;
+    const candidates = [
+      queue[(currentIndex + 1) % queue.length],
+      queue[(currentIndex - 1 + queue.length) % queue.length],
+    ];
+    for (const item of candidates) {
+      const src = item?.artworkLargeUrl || item?.artworkUrl;
+      if (src) {
+        const img = new Image();
+        img.decoding = 'async';
+        img.src = src;
+      }
+    }
+  }, [queue, currentIndex]);
+
+  const playTrackAtIndex = useCallback(
+    (index: number) => {
+      if (index < 0 || index >= queue.length) return;
+      const target = queue[index];
+      setCurrentIndex(index);
+      loadAndPlayAudio(target);
+    },
+    [queue, loadAndPlayAudio]
+  );
+
+  const reorderQueue = useCallback((fromIndex: number, toIndex: number) => {
+    setQueue((prev) => {
+      if (
+        fromIndex === toIndex ||
+        fromIndex < 0 ||
+        toIndex < 0 ||
+        fromIndex >= prev.length ||
+        toIndex >= prev.length
+      ) {
+        return prev;
+      }
+      const next = [...prev];
+      const [moved] = next.splice(fromIndex, 1);
+      next.splice(toIndex, 0, moved);
+      return next;
+    });
+    setCurrentIndex((prevIdx) => {
+      if (fromIndex === toIndex || prevIdx < 0) return prevIdx;
+      if (prevIdx === fromIndex) return toIndex;
+      if (fromIndex < prevIdx && toIndex >= prevIdx) return prevIdx - 1;
+      if (fromIndex > prevIdx && toIndex <= prevIdx) return prevIdx + 1;
+      return prevIdx;
+    });
+  }, []);
+
+  const removeFromQueue = useCallback(
+    (index: number) => {
+      if (index < 0 || index >= queue.length) return;
+      const isRemovingCurrent = index === currentIndex;
+      const nextQueue = queue.filter((_, i) => i !== index);
+      setQueue(nextQueue);
+      if (nextQueue.length === 0) {
+        setCurrentIndex(-1);
+        audioRef.current?.pause();
+        setIsPlaying(false);
+        return;
+      }
+      if (index < currentIndex) {
+        setCurrentIndex((prev) => Math.max(0, prev - 1));
+      } else if (isRemovingCurrent) {
+        const nextIdx = Math.min(index, nextQueue.length - 1);
+        setCurrentIndex(nextIdx);
+        loadAndPlayAudio(nextQueue[nextIdx]);
+      }
+    },
+    [queue, currentIndex, loadAndPlayAudio]
+  );
+
+  const clearUpcomingQueue = useCallback(() => {
+    if (currentIndex < 0) return;
+    setQueue((prev) => prev.slice(0, currentIndex + 1));
+  }, [currentIndex]);
 
   // Wire single HTMLAudioElement instance
   useEffect(() => {
     const audio = new Audio();
-    audio.crossOrigin = 'anonymous';
     audio.preload = 'metadata';
     audio.volume = volume;
     audioRef.current = audio;
@@ -693,57 +839,119 @@ export function AudioPlayerProvider({ children }: { children: React.ReactNode })
     [playTrack, refreshOfflineLibrary]
   );
 
-  const value: AudioPlayerContextValue = {
-    currentTrack,
-    queue,
-    currentIndex,
-    playingFrom,
-    isPlaying,
-    isBuffering,
-    currentTime,
-    duration,
-    volume,
-    isMuted,
-    shuffle,
-    repeat,
-    eqPreset,
-    setEqPreset: (preset: EqPreset) => {
+  const handleSetEqPreset = useCallback(
+    (preset: EqPreset) => {
       ensureAudioGraph();
       setEqPreset(preset);
     },
-    singMode,
-    toggleSingMode,
-    automixEnabled,
-    toggleAutomix,
-    bannedTrackIds,
-    banTrack,
-    playHistory,
-    audioError,
-    isNowPlayingOpen,
-    setIsNowPlayingOpen,
-    playerCardLayout,
-    setPlayerCardLayout,
-    isClassipodOpen,
-    setIsClassipodOpen,
-    palette,
-    playTrack,
-    seedQueueIfEmpty,
-    togglePlayPause,
-    playNext,
-    playPrev,
-    seekTo,
-    setVolume,
-    toggleMute,
-    toggleShuffle,
-    cycleRepeat,
-    enqueueTrack,
-    offlineTracks,
-    offlineTrackIds,
-    downloadingIds,
-    downloadTrack,
-    deleteOfflineTrack,
-    importLocalFiles,
-  };
+    [ensureAudioGraph]
+  );
+
+  const value = useMemo<AudioPlayerContextValue>(
+    () => ({
+      currentTrack,
+      queue,
+      currentIndex,
+      playingFrom,
+      isPlaying,
+      isBuffering,
+      currentTime,
+      duration,
+      volume,
+      isMuted,
+      shuffle,
+      repeat,
+      eqPreset,
+      setEqPreset: handleSetEqPreset,
+      singMode,
+      toggleSingMode,
+      automixEnabled,
+      toggleAutomix,
+      bannedTrackIds,
+      banTrack,
+      playHistory,
+      audioError,
+      isNowPlayingOpen,
+      setIsNowPlayingOpen,
+      playerCardLayout,
+      setPlayerCardLayout,
+      isClassipodOpen,
+      setIsClassipodOpen,
+      palette,
+      playTrack,
+      seedQueueIfEmpty,
+      togglePlayPause,
+      playNext,
+      playPrev,
+      seekTo,
+      setVolume,
+      toggleMute,
+      toggleShuffle,
+      cycleRepeat,
+      enqueueTrack,
+      playNextInQueue,
+      playTrackAtIndex,
+      reorderQueue,
+      removeFromQueue,
+      clearUpcomingQueue,
+      offlineTracks,
+      offlineTrackIds,
+      downloadingIds,
+      downloadTrack,
+      deleteOfflineTrack,
+      importLocalFiles,
+    }),
+    [
+      currentTrack,
+      queue,
+      currentIndex,
+      playingFrom,
+      isPlaying,
+      isBuffering,
+      currentTime,
+      duration,
+      volume,
+      isMuted,
+      shuffle,
+      repeat,
+      eqPreset,
+      handleSetEqPreset,
+      singMode,
+      toggleSingMode,
+      automixEnabled,
+      toggleAutomix,
+      bannedTrackIds,
+      banTrack,
+      playHistory,
+      audioError,
+      isNowPlayingOpen,
+      playerCardLayout,
+      isClassipodOpen,
+      palette,
+      playTrack,
+      seedQueueIfEmpty,
+      togglePlayPause,
+      playNext,
+      playPrev,
+      seekTo,
+      setVolume,
+      toggleMute,
+      toggleShuffle,
+      cycleRepeat,
+      enqueueTrack,
+      playNextInQueue,
+      playTrackAtIndex,
+      reorderQueue,
+      removeFromQueue,
+      clearUpcomingQueue,
+      offlineTracks,
+      offlineTrackIds,
+      downloadingIds,
+      downloadTrack,
+      deleteOfflineTrack,
+      importLocalFiles,
+    ]
+  );
 
   return <AudioPlayerContext.Provider value={value}>{children}</AudioPlayerContext.Provider>;
 }

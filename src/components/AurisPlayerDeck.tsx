@@ -7,9 +7,7 @@ import {
   Disc3,
   Download,
   FastForward,
-  Heart,
   Infinity as InfinityIcon,
-  ListMusic,
   ListPlus,
   Loader2,
   Maximize2,
@@ -29,6 +27,7 @@ import {
   Shuffle,
   SlidersHorizontal,
   Sparkles,
+  Star,
   Volume1,
   Volume2,
   VolumeX,
@@ -132,11 +131,13 @@ export function AurisPlayerDeck({
   const setPanel = onChangePanel ?? setInternalPanel;
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [isCardZoomed, setIsCardZoomed] = useState(false);
   const [lyricsLoading, setLyricsLoading] = useState(false);
   const [syncedRaw, setSyncedRaw] = useState<string | null>(null);
   const [plainLyrics, setPlainLyrics] = useState<string | null>(null);
   const [isInstrumental, setIsInstrumental] = useState(false);
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
+  const zoomPointerStartRef = useRef<{ x: number; y: number; moved: boolean } | null>(null);
 
   useEffect(() => {
     if (!currentTrack) return;
@@ -191,6 +192,7 @@ export function AurisPlayerDeck({
 
   useEffect(() => {
     setMenuOpen(false);
+    setIsCardZoomed(false);
   }, [currentTrack?.id]);
 
   if (!currentTrack) {
@@ -425,123 +427,134 @@ export function AurisPlayerDeck({
         </div>
       ) : (
         <div className="relative flex-1 flex flex-col justify-between overflow-hidden">
-          {/* Full-Bleed Smoked-Glass Ambient Backdrop Underneath */}
-          <div className="absolute inset-0 pointer-events-none overflow-hidden">
-            <img
-              src={currentTrack.artworkLargeUrl || currentTrack.artworkUrl}
-              alt=""
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover scale-150 blur-3xl opacity-55"
-            />
-            <div className="absolute inset-0 bg-[#121417]/75" />
-          </div>
-
-          {/* Upper Full-Bleed Artwork Canvas Melting Smoothly Downward */}
-          <div className="relative flex-1 min-h-[150px] sm:min-h-[210px] flex flex-col justify-between overflow-hidden">
-            <div
-              className={`absolute inset-0 transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-                isPlaying ? 'scale-100' : 'scale-[0.98]'
-              }`}
-            >
+          {/* STATIC FULL-SCREEN ALBUM-ART CARD BACKGROUND (click to zoom in / click again to zoom out) */}
+          <div
+            role="button"
+            tabIndex={0}
+            aria-label={isCardZoomed ? 'Zoom out album card' : 'Zoom in album card'}
+            aria-pressed={isCardZoomed}
+            onPointerDown={(e) => {
+              zoomPointerStartRef.current = { x: e.clientX, y: e.clientY, moved: false };
+            }}
+            onPointerMove={(e) => {
+              const s = zoomPointerStartRef.current;
+              if (!s || s.moved) return;
+              if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > 10) {
+                s.moved = true;
+              }
+            }}
+            onClick={() => {
+              if (zoomPointerStartRef.current?.moved) {
+                zoomPointerStartRef.current = null;
+                return;
+              }
+              zoomPointerStartRef.current = null;
+              setIsCardZoomed((z) => !z);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setIsCardZoomed((z) => !z);
+              } else if (e.key === 'Escape' && isCardZoomed) {
+                setIsCardZoomed(false);
+              }
+            }}
+            className={`absolute inset-0 z-0 overflow-hidden select-none ${
+              isCardZoomed ? 'cursor-zoom-out' : 'cursor-zoom-in'
+            }`}
+          >
+            {/* Edge-to-edge static artwork that smoothly zooms on click */}
+            <div className="absolute inset-0 w-full h-full">
               <ArtworkImage
                 src={currentTrack.artworkLargeUrl || currentTrack.artworkUrl}
                 alt={currentTrack.title}
-                className="w-full h-full object-cover"
+                className={`w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform ${
+                  isCardZoomed ? 'scale-[1.18]' : 'scale-100'
+                }`}
               />
             </div>
 
-            {/* Subtle Top Scrim + Smooth Melt Into Smoked Glass Bottom */}
+            {/* Clean Edge Contrast Scrim strictly behind floating top & bottom controls */}
             <div
               aria-hidden="true"
-              className="absolute inset-0 pointer-events-none"
+              className="absolute inset-0 pointer-events-none transition-opacity duration-500"
               style={{
+                opacity: isCardZoomed ? 0.65 : 1,
                 background:
-                  'linear-gradient(180deg, rgba(0,0,0,0.48) 0%, rgba(0,0,0,0.02) 22%, rgba(0,0,0,0.02) 55%, rgba(16,18,22,0.46) 78%, rgba(16,18,22,0.82) 94%, rgba(16,18,22,0.92) 100%)',
+                  'linear-gradient(180deg, rgba(0,0,0,0.42) 0%, rgba(0,0,0,0) 20%, rgba(0,0,0,0) 56%, rgba(8,7,10,0.58) 72%, rgba(8,7,10,0.86) 86%, rgba(8,7,10,0.95) 100%)',
               }}
             />
+          </div>
 
-            {/* Top Edge: Subtle Pill Grabber + Centered "Playing from" + Ghost Minimize/Expand */}
-            <header className="relative z-10 px-4 pt-2.5 pb-1 space-y-1">
-              <div className="w-9 h-1 rounded-full bg-white/55 mx-auto" aria-hidden="true" />
-              <div className="flex items-center justify-between gap-2">
-                {variant === 'fullscreen' ? (
-                  <button
-                    type="button"
-                    onClick={() => setIsNowPlayingOpen(false)}
-                    aria-label="Minimize Now Playing"
-                    className="w-7 h-7 rounded-full flex items-center justify-center text-white/60 hover:text-white transition-colors shrink-0"
-                  >
-                    <ChevronDown className="w-4 h-4" />
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setIsNowPlayingOpen(true)}
-                    aria-label="Expand Now Playing"
-                    title="Expand Full-Screen Player"
-                    className="w-7 h-7 rounded-full flex items-center justify-center text-white/60 hover:text-white transition-colors shrink-0"
-                  >
-                    <Maximize2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
-
-                <p className="text-[11px] font-medium tracking-wide text-white/95 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)] truncate px-2 text-center">
-                  Playing from {playingFrom}
-                </p>
-
-                {/* Vertical / Horizontal Card Layout Switcher */}
-                <div
-                  role="group"
-                  aria-label="Music card orientation"
-                  className="inline-flex items-center rounded-full bg-black/40 backdrop-blur-md border border-white/15 p-0.5 shrink-0"
+          {/* FLOATING TOP BAR ON TOP OF THE FULL-SCREEN CARD */}
+          <header className="relative z-10 px-4 pt-[max(0.85rem,env(safe-area-inset-top))] sm:pt-4 pb-2 flex items-center justify-between gap-2 shrink-0">
+              {variant === 'fullscreen' ? (
+                <button
+                  type="button"
+                  onClick={() => setIsNowPlayingOpen(false)}
+                  aria-label="Minimize Now Playing"
+                  className="w-10 h-10 -ml-1.5 rounded-full flex items-center justify-center text-white/90 hover:text-white hover:bg-white/10 transition-colors shrink-0"
                 >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPlayerCardLayout('vertical');
-                      onNotify('Vertical music card');
-                    }}
-                    title="Vertical card"
-                    aria-label="Vertical music card"
-                    aria-pressed={playerCardLayout !== 'horizontal'}
-                    className={`w-6 h-6 rounded-full flex items-center justify-center transition-colors ${
-                      playerCardLayout !== 'horizontal'
-                        ? 'bg-white text-zinc-950 shadow-xs'
-                        : 'text-white/65 hover:text-white'
-                    }`}
-                  >
-                    <RectangleVertical className="w-3 h-3" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPlayerCardLayout('horizontal');
-                      setIsNowPlayingOpen(true);
-                      onNotify('Horizontal music card');
-                    }}
-                    title="Horizontal card"
-                    aria-label="Horizontal music card"
-                    aria-pressed={playerCardLayout === 'horizontal'}
-                    className={`w-6 h-6 rounded-full flex items-center justify-center transition-colors ${
-                      playerCardLayout === 'horizontal'
-                        ? 'bg-white text-zinc-950 shadow-xs'
-                        : 'text-white/65 hover:text-white'
-                    }`}
-                  >
-                    <RectangleHorizontal className="w-3 h-3" />
-                  </button>
-                </div>
+                  <ChevronDown className="w-5 h-5" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setIsNowPlayingOpen(true)}
+                  aria-label="Expand Now Playing"
+                  title="Expand Full-Screen Player"
+                  className="w-10 h-10 -ml-1.5 rounded-full flex items-center justify-center text-white/85 hover:text-white hover:bg-white/10 transition-colors shrink-0"
+                >
+                  <Maximize2 className="w-4 h-4" />
+                </button>
+              )}
+
+              <div className="min-w-0 flex-1 text-center px-2">
+                <p className="text-[9px] sm:text-[10px] font-semibold tracking-[0.14em] uppercase text-white/75 leading-tight drop-shadow-[0_1px_4px_rgba(0,0,0,0.45)]">
+                  Playing From
+                </p>
+                <p className="text-xs sm:text-[13px] font-semibold text-white leading-tight truncate drop-shadow-[0_1px_6px_rgba(0,0,0,0.55)]">
+                  {playingFrom}
+                </p>
               </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const nextLayout = playerCardLayout === 'horizontal' ? 'vertical' : 'horizontal';
+                  setPlayerCardLayout(nextLayout);
+                  if (nextLayout === 'horizontal') setIsNowPlayingOpen(true);
+                  onNotify(nextLayout === 'horizontal' ? 'Horizontal music card' : 'Vertical music card');
+                }}
+                title={playerCardLayout === 'horizontal' ? 'Switch to Vertical card' : 'Switch to Horizontal card'}
+                aria-label={
+                  playerCardLayout === 'horizontal'
+                    ? 'Switch to Vertical music card'
+                    : 'Switch to Horizontal music card'
+                }
+                className="w-10 h-10 -mr-1.5 rounded-full flex items-center justify-center text-white/65 hover:text-white hover:bg-white/10 transition-colors shrink-0"
+              >
+                {playerCardLayout === 'horizontal' ? (
+                  <RectangleVertical className="w-4 h-4" />
+                ) : (
+                  <RectangleHorizontal className="w-4 h-4" />
+                )}
+              </button>
             </header>
 
-            {/* Bottom of Artwork: Crisp White Title + Soft Artist + Frosted "..." Button */}
-            <div className="relative z-10 px-4 sm:px-5 pb-2.5 sm:pb-3 pt-8 sm:pt-14 flex items-end justify-between gap-3">
+            {/* Spacer lets the full-screen artwork card breathe cleanly above floating controls */}
+            <div className="flex-1 pointer-events-none" />
+
+            {/* Floating Bottom Controls Stack right ON TOP of the Full-Screen Card */}
+            <div className="relative z-10 px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-6 space-y-3 shrink-0">
+              {/* Song Title + Artist + Favorite & Menu */}
+              <div className="flex items-end justify-between gap-2">
               <div className="min-w-0 flex-1">
-                <h2 className="font-display text-lg sm:text-[22px] font-bold leading-tight truncate text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.75)]">
+                <h2 className="font-display text-[19px] sm:text-[22px] font-bold leading-tight truncate text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)]">
                   {currentTrack.title}
                 </h2>
                 <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
-                  <p className="text-sm sm:text-[15px] font-normal truncate text-white/75">
+                  <p className="text-[13px] sm:text-[15px] font-normal truncate text-white/75">
                     {currentTrack.artist}
                   </p>
                   {currentTrack.albumId && onOpenAlbum && (
@@ -559,187 +572,226 @@ export function AurisPlayerDeck({
                 </div>
               </div>
 
-              {/* Frosted Circular "..." Overflow Menu */}
-              <div className="relative shrink-0">
+              <div className="flex items-center gap-0.5 shrink-0">
                 <button
                   type="button"
-                  onClick={() => setMenuOpen((o) => !o)}
-                  aria-label="Track options"
-                  className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-xl flex items-center justify-center text-white transition-colors"
+                  onClick={async () => {
+                    if (!user) {
+                      onRequireAuth();
+                      return;
+                    }
+                    const ok = await toggleFavorite(currentTrack);
+                    if (ok) onNotify(isFav ? 'Removed from Favorites' : 'Saved to Favorites');
+                  }}
+                  aria-label={isFav ? 'Remove from Favorites' : 'Favorite Song'}
+                  title={isFav ? 'Remove Favorite' : 'Favorite Song'}
+                  className="w-10 h-10 rounded-full flex items-center justify-center text-white hover:bg-white/10 transition-transform active:scale-90"
                 >
-                  <MoreHorizontal className="w-4 h-4" />
+                  <Star
+                    className={`w-[19px] h-[19px] transition-all ${
+                      isFav ? 'fill-white text-white' : 'text-white/85 hover:text-white'
+                    }`}
+                  />
                 </button>
 
-                {menuOpen && (
-                  <div
-                    className="absolute right-0 bottom-10 z-30 w-56 rounded-2xl border border-white/15 bg-[#16171C]/95 backdrop-blur-2xl p-1.5 shadow-2xl text-xs"
-                    onClick={(e) => e.stopPropagation()}
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setMenuOpen((o) => !o)}
+                    aria-label="Track options"
+                    className="w-10 h-10 -mr-1.5 rounded-full flex items-center justify-center text-white/85 hover:text-white hover:bg-white/10 transition-colors"
                   >
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        setMenuOpen(false);
-                        if (!user) {
-                          onRequireAuth();
-                          return;
-                        }
-                        const ok = await toggleFavorite(currentTrack);
-                        if (ok) onNotify(isFav ? 'Removed from Favorites' : 'Saved to Favorites');
-                      }}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-white/10 text-left"
-                    >
-                      <Heart className={`w-3.5 h-3.5 ${isFav ? 'fill-current text-rose-400' : ''}`} />
-                      <span>{isFav ? 'Remove Favorite' : 'Like Song'}</span>
-                    </button>
+                    <MoreHorizontal className="w-5 h-5" />
+                  </button>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        if (!user) {
-                          onRequireAuth();
-                          return;
-                        }
-                        onOpenAddToPlaylist(currentTrack);
-                      }}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-white/10 text-left"
+                  {menuOpen && (
+                    <div
+                      className="absolute right-0 bottom-11 z-30 w-56 rounded-2xl border border-white/15 bg-[#16171C]/95 backdrop-blur-2xl p-1.5 shadow-2xl text-xs"
+                      onClick={(e) => e.stopPropagation()}
                     >
-                      <ListPlus className="w-3.5 h-3.5" />
-                      <span>Add to Playlist</span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setMenuOpen(false);
+                          if (!user) {
+                            onRequireAuth();
+                            return;
+                          }
+                          const ok = await toggleFavorite(currentTrack);
+                          if (ok) onNotify(isFav ? 'Removed from Favorites' : 'Saved to Favorites');
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-white/10 text-left"
+                      >
+                        <Star className={`w-3.5 h-3.5 ${isFav ? 'fill-white text-white' : ''}`} />
+                        <span>{isFav ? 'Remove Favorite' : 'Favorite Song'}</span>
+                      </button>
 
-                    {currentTrack.albumId && onOpenAlbum && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          if (!user) {
+                            onRequireAuth();
+                            return;
+                          }
+                          onOpenAddToPlaylist(currentTrack);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-white/10 text-left"
+                      >
+                        <ListPlus className="w-3.5 h-3.5" />
+                        <span>Add to Playlist</span>
+                      </button>
+
+                      {currentTrack.albumId && onOpenAlbum && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            if (variant === 'fullscreen') setIsNowPlayingOpen(false);
+                            onOpenAlbum(currentTrack.albumId!, currentTrack);
+                          }}
+                          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-white/10 text-left"
+                        >
+                          <Disc3 className="w-3.5 h-3.5" />
+                          <span>View Album</span>
+                        </button>
+                      )}
+
+                      {!currentTrack.isLocalUpload && (
+                        <button
+                          type="button"
+                          disabled={isDownloading}
+                          onClick={async () => {
+                            setMenuOpen(false);
+                            onNotify(`Downloading "${currentTrack.title}"...`);
+                            const ok = await downloadTrack(currentTrack, true);
+                            onNotify(ok ? `Downloaded "${currentTrack.title}"` : 'Download failed');
+                          }}
+                          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-white/10 text-left"
+                        >
+                          {isOffline ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          ) : (
+                            <Download className="w-3.5 h-3.5" />
+                          )}
+                          <span>{isOffline ? 'Saved Offline · Download' : 'Download Song'}</span>
+                        </button>
+                      )}
+
+                      <div className="my-1 border-t border-white/10" />
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          toggleShuffle();
+                          setMenuOpen(false);
+                        }}
+                        className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-white/10 text-left"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <Shuffle className="w-3.5 h-3.5" />
+                          <span>Shuffle</span>
+                        </span>
+                        {shuffle && <span className="text-[10px] text-emerald-400 font-semibold">ON</span>}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          cycleRepeat();
+                          setMenuOpen(false);
+                        }}
+                        className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-white/10 text-left"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          {repeat === 'one' ? <Repeat1 className="w-3.5 h-3.5" /> : <Repeat className="w-3.5 h-3.5" />}
+                          <span>Repeat</span>
+                        </span>
+                        {repeat !== 'off' && (
+                          <span className="text-[10px] text-emerald-400 font-semibold uppercase">
+                            {repeat}
+                          </span>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          toggleAutomix();
+                          setMenuOpen(false);
+                          onNotify(automixEnabled ? 'Automix disabled' : 'Automix transitions enabled');
+                        }}
+                        className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-white/10 text-left"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <InfinityIcon className="w-3.5 h-3.5" />
+                          <span>Automix</span>
+                        </span>
+                        {automixEnabled && <span className="text-[10px] text-emerald-400 font-semibold">ON</span>}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          const nextLayout = playerCardLayout === 'horizontal' ? 'vertical' : 'horizontal';
+                          setPlayerCardLayout(nextLayout);
+                          if (nextLayout === 'horizontal') setIsNowPlayingOpen(true);
+                          onNotify(nextLayout === 'horizontal' ? 'Horizontal music card' : 'Vertical music card');
+                        }}
+                        className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-white/10 text-left"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <RectangleHorizontal className="w-3.5 h-3.5" />
+                          <span>Horizontal Card</span>
+                        </span>
+                        <span className="text-[10px] text-zinc-400 font-semibold uppercase">
+                          {playerCardLayout === 'horizontal' ? 'ON' : 'OFF'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          setPanel('audio');
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-white/10 text-left"
+                      >
+                        <SlidersHorizontal className="w-3.5 h-3.5" />
+                        <span>Audio DSP &amp; Sing Mode</span>
+                      </button>
+
                       <button
                         type="button"
                         onClick={() => {
                           setMenuOpen(false);
                           if (variant === 'fullscreen') setIsNowPlayingOpen(false);
-                          onOpenAlbum(currentTrack.albumId!, currentTrack);
+                          setIsClassipodOpen(true);
                         }}
                         className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-white/10 text-left"
                       >
-                        <Disc3 className="w-3.5 h-3.5" />
-                        <span>View Album</span>
+                        <Disc className="w-3.5 h-3.5" />
+                        <span>Classipod Mode</span>
                       </button>
-                    )}
 
-                    {!currentTrack.isLocalUpload && (
                       <button
                         type="button"
-                        disabled={isDownloading}
-                        onClick={async () => {
+                        onClick={() => {
                           setMenuOpen(false);
-                          onNotify(`Downloading "${currentTrack.title}"...`);
-                          const ok = await downloadTrack(currentTrack, true);
-                          onNotify(ok ? `Downloaded "${currentTrack.title}"` : 'Download failed');
+                          onOpenCustomization();
                         }}
                         className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-white/10 text-left"
                       >
-                        {isOffline ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-400" />
-                        ) : (
-                          <Download className="w-3.5 h-3.5" />
-                        )}
-                        <span>{isOffline ? 'Saved Offline · Download' : 'Download Song'}</span>
+                        <Palette className="w-3.5 h-3.5" />
+                        <span>Theme &amp; Ink Settings</span>
                       </button>
-                    )}
-
-                    <div className="my-1 border-t border-white/10" />
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        toggleShuffle();
-                        setMenuOpen(false);
-                      }}
-                      className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-white/10 text-left"
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <Shuffle className="w-3.5 h-3.5" />
-                        <span>Shuffle</span>
-                      </span>
-                      {shuffle && <span className="text-[10px] text-emerald-400 font-semibold">ON</span>}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        cycleRepeat();
-                        setMenuOpen(false);
-                      }}
-                      className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-white/10 text-left"
-                    >
-                      <span className="flex items-center gap-2.5">
-                        {repeat === 'one' ? <Repeat1 className="w-3.5 h-3.5" /> : <Repeat className="w-3.5 h-3.5" />}
-                        <span>Repeat</span>
-                      </span>
-                      {repeat !== 'off' && (
-                        <span className="text-[10px] text-emerald-400 font-semibold uppercase">
-                          {repeat}
-                        </span>
-                      )}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        toggleAutomix();
-                        setMenuOpen(false);
-                        onNotify(automixEnabled ? 'Automix disabled' : 'Automix transitions enabled');
-                      }}
-                      className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-white/10 text-left"
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <InfinityIcon className="w-3.5 h-3.5" />
-                        <span>Automix</span>
-                      </span>
-                      {automixEnabled && <span className="text-[10px] text-emerald-400 font-semibold">ON</span>}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        setPanel('audio');
-                      }}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-white/10 text-left"
-                    >
-                      <SlidersHorizontal className="w-3.5 h-3.5" />
-                      <span>Audio DSP &amp; Sing Mode</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        if (variant === 'fullscreen') setIsNowPlayingOpen(false);
-                        setIsClassipodOpen(true);
-                      }}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-white/10 text-left"
-                    >
-                      <Disc className="w-3.5 h-3.5" />
-                      <span>Classipod Mode</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        onOpenCustomization();
-                      }}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-white/10 text-left"
-                    >
-                      <Palette className="w-3.5 h-3.5" />
-                      <span>Theme &amp; Ink Settings</span>
-                    </button>
-                  </div>
-                )}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
 
-          {/* Lower Smoked-Glass Controls Section */}
-          <div className="relative z-10 px-4 sm:px-5 pt-1.5 sm:pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-5 space-y-2.5 sm:space-y-3.5 shrink-0 bg-gradient-to-b from-[#101216]/90 via-[#121418]/72 to-[#14161A]/85 backdrop-blur-xl">
             {audioError && (
               <div className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
                 {audioError}
@@ -751,22 +803,22 @@ export function AurisPlayerDeck({
               <button
                 type="button"
                 onClick={() => setPanel('lyrics')}
-                className="inline-flex items-center gap-1.5 text-left text-xs sm:text-[13px] font-semibold text-white/95 hover:text-white max-w-full transition-opacity"
+                className="inline-flex items-center gap-1.5 text-left text-xs sm:text-[13px] font-medium text-white/90 hover:text-white max-w-full transition-opacity"
               >
                 <Music className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">
                   {lyricsLoading ? 'Lyrics' : liveLyricPeek || 'Lyrics'}
                 </span>
-                <ChevronRight className="w-3.5 h-3.5 shrink-0 text-white/60" />
+                <ChevronRight className="w-3.5 h-3.5 shrink-0 text-white/55" />
               </button>
             </div>
 
-            {/* Sleek White Scrubber Bar + Elapsed / Remaining Timestamps */}
+            {/* Thin Sleek White Scrubber Bar + Elapsed / Remaining Timestamps */}
             <div className="space-y-1">
               <div className="relative flex items-center h-4 group">
-                <div className="w-full h-1.5 rounded-full bg-white/20 overflow-hidden">
+                <div className="w-full h-1 rounded-full bg-white/25 overflow-hidden">
                   <div
-                    className="h-full rounded-full bg-white transition-all duration-100"
+                    className="h-full rounded-full bg-white/90 transition-all duration-100"
                     style={{ width: `${progressPct}%` }}
                   />
                 </div>
@@ -783,19 +835,19 @@ export function AurisPlayerDeck({
                 />
               </div>
 
-              <div className="flex items-center justify-between text-[11px] font-mono-tabular text-white/60">
+              <div className="flex items-center justify-between text-[11px] font-mono-tabular text-white/55">
                 <span>{formatDuration(currentTime)}</span>
                 <span>-{formatDuration(Math.max(0, duration - currentTime))}</span>
               </div>
             </div>
 
-            {/* Clean White Transport Controls: Rewind, Play/Pause, FastForward */}
-            <div className="flex items-center justify-center gap-8 sm:gap-10 py-0.5">
+            {/* Large Clean White Transport Controls: Rewind, Play/Pause, FastForward */}
+            <div className="flex items-center justify-center gap-9 sm:gap-11 py-1.5 sm:py-2.5">
               <button
                 type="button"
                 onClick={playPrev}
                 aria-label="Previous track"
-                className="w-11 h-11 flex items-center justify-center rounded-full text-white hover:bg-white/10 transition-transform active:scale-90"
+                className="w-12 h-12 flex items-center justify-center rounded-full text-white hover:bg-white/10 transition-transform active:scale-90"
               >
                 <Rewind className="w-7 h-7 fill-current" />
               </button>
@@ -819,19 +871,19 @@ export function AurisPlayerDeck({
                 type="button"
                 onClick={playNext}
                 aria-label="Next track"
-                className="w-11 h-11 flex items-center justify-center rounded-full text-white hover:bg-white/10 transition-transform active:scale-90"
+                className="w-12 h-12 flex items-center justify-center rounded-full text-white hover:bg-white/10 transition-transform active:scale-90"
               >
                 <FastForward className="w-7 h-7 fill-current" />
               </button>
             </div>
 
-            {/* Sleek White Volume Bar with Left & Right Speaker Icons */}
+            {/* Ultra-Thin Sleek White Volume Bar with Subtle Speaker Icons */}
             <div className="flex items-center gap-2.5 px-0.5">
               <button
                 type="button"
                 onClick={toggleMute}
                 aria-label={isMuted ? 'Unmute' : 'Mute'}
-                className="w-6 h-6 flex items-center justify-center text-white/60 hover:text-white shrink-0"
+                className="w-6 h-6 flex items-center justify-center text-white/55 hover:text-white shrink-0"
               >
                 {isMuted || volume === 0 ? (
                   <VolumeX className="w-3.5 h-3.5" />
@@ -840,7 +892,7 @@ export function AurisPlayerDeck({
                 )}
               </button>
               <div className="relative flex-1 flex items-center h-4 group">
-                <div className="w-full h-1 rounded-full bg-white/20 overflow-hidden">
+                <div className="w-full h-[3px] rounded-full bg-white/20 overflow-hidden">
                   <div
                     className="h-full rounded-full bg-white/85"
                     style={{ width: `${(isMuted ? 0 : volume) * 100}%` }}
@@ -862,26 +914,26 @@ export function AurisPlayerDeck({
                 type="button"
                 onClick={() => setVolume(Math.min(1, volume + 0.15))}
                 aria-label="Increase volume"
-                className="w-6 h-6 flex items-center justify-center text-white/75 hover:text-white shrink-0"
+                className="w-6 h-6 flex items-center justify-center text-white/65 hover:text-white shrink-0"
               >
                 <Volume2 className="w-3.5 h-3.5" />
               </button>
             </div>
 
-            {/* Minimalist 3-Icon Bottom Utility Row: Lyrics, Audio Output/DSP, Queue */}
+            {/* Minimalist 3-Icon Bottom Utility Row: Lyrics Quote, Output/DSP, Queue + Infinity */}
             <div className="flex items-center justify-around pt-1 px-4">
               <button
                 type="button"
                 onClick={() => setPanel(panel === 'lyrics' ? 'controls' : 'lyrics')}
                 aria-label="Lyrics"
                 title="Synced Lyrics"
-                className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors ${
+                className={`w-11 h-11 rounded-full flex items-center justify-center transition-colors ${
                   panel === 'lyrics'
                     ? 'bg-white/20 text-white'
                     : 'text-white/65 hover:text-white hover:bg-white/10'
                 }`}
               >
-                <MessageSquareQuote className="w-[18px] h-[18px]" />
+                <MessageSquareQuote className="w-[19px] h-[19px]" />
               </button>
 
               <button
@@ -889,7 +941,7 @@ export function AurisPlayerDeck({
                 onClick={() => setPanel(panel === 'audio' ? 'controls' : 'audio')}
                 aria-label="Audio Output & DSP"
                 title="Audio Output & DSP"
-                className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors ${
+                className={`w-11 h-11 rounded-full flex items-center justify-center transition-colors ${
                   panel === 'audio'
                     ? 'bg-white/20 text-white'
                     : 'text-white/75 hover:text-white hover:bg-white/10'
@@ -903,21 +955,31 @@ export function AurisPlayerDeck({
                 onClick={() => setPanel(panel === 'queue' ? 'controls' : 'queue')}
                 aria-label="Up Next Queue"
                 title="Up Next Queue"
-                className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors ${
+                className={`w-11 h-11 rounded-full flex items-center justify-center transition-colors ${
                   panel === 'queue'
                     ? 'bg-white/20 text-white'
                     : 'text-white/65 hover:text-white hover:bg-white/10'
                 }`}
               >
-                <ListMusic className="w-[18px] h-[18px]" />
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="w-5 h-5"
+                  aria-hidden="true"
+                >
+                  <circle cx="4.5" cy="7" r="1" fill="currentColor" stroke="none" />
+                  <path d="M8.5 7h4.5" />
+                  <circle cx="4.5" cy="12" r="1" fill="currentColor" stroke="none" />
+                  <path d="M8.5 12h7" />
+                  <circle cx="4.5" cy="17" r="1" fill="currentColor" stroke="none" />
+                  <path d="M8.5 17h11" />
+                  <path d="M16.2 7.2c-.8 0-1.4-.6-1.4-1.35s.6-1.35 1.4-1.35c1.1 0 1.9 2.7 3 2.7.8 0 1.4-.6 1.4-1.35s-.6-1.35-1.4-1.35c-1.1 0-1.9 2.7-3 2.7z" />
+                </svg>
               </button>
-            </div>
-
-            {/* Bottom Device Indicator */}
-            <div className="text-center pt-0.5">
-              <span className="text-[11px] font-medium text-white/60 md:hidden">This phone</span>
-              <span className="hidden md:inline lg:hidden text-[11px] font-medium text-white/60">This tablet</span>
-              <span className="hidden lg:inline text-[11px] font-medium text-white/60">This laptop</span>
             </div>
           </div>
         </div>

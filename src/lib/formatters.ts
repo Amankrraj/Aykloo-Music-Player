@@ -21,5 +21,5 @@ export function formatBytes(bytes: number): string {
 }
 
 export function sanitizeId(raw: string): string {
-  return raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120) || 'item';
+  return String(raw ?? '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120) || 'item';
 }

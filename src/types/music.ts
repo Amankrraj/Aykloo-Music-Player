@@ -71,6 +71,8 @@ export interface UserPreferences {
 export interface DynamicPalette {
   accentHex: string;
   accentRgb: string;
+  secondaryRgb: string;
+  auraCoreRgb: string;
   contrastText: string;
   glowPrimary: string;
   glowSecondary: string;

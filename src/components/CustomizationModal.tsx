@@ -1,5 +1,6 @@
-import { Moon, Palette, Sparkles, Sun, X } from 'lucide-react';
+import { Cloud, CloudFog, CloudLightning, CloudRain, Flower2, Leaf, Palette, RefreshCw, Snowflake, Sparkles, Sun, X } from 'lucide-react';
 import { useCloudLibrary } from '../context/CloudLibraryContext';
+import { useWeatherTheme, type SeasonModeSetting, type WeatherModeSetting } from '../context/WeatherThemeContext';
 
 interface CustomizationModalProps {
   open: boolean;
@@ -26,8 +27,38 @@ export function CustomizationModal({
   onToggleReplay,
 }: CustomizationModalProps) {
   const { user, preferences, updatePreferences } = useCloudLibrary();
+  const {
+    weather,
+    weatherLoading,
+    modeSetting,
+    activeCondition,
+    seasonModeSetting,
+    activeSeason,
+    realtimeSeason,
+    setModeSetting,
+    setSeasonModeSetting,
+    refreshWeather,
+  } = useWeatherTheme();
 
   if (!open) return null;
+
+  const weatherOptions: Array<{ id: WeatherModeSetting; label: string; icon: typeof Sun }> = [
+    { id: 'auto', label: 'Auto', icon: Sparkles },
+    { id: 'clear', label: 'Clear', icon: Sun },
+    { id: 'cloudy', label: 'Cloudy', icon: Cloud },
+    { id: 'rain', label: 'Rain', icon: CloudRain },
+    { id: 'storm', label: 'Storm', icon: CloudLightning },
+    { id: 'snow', label: 'Snow', icon: Snowflake },
+    { id: 'fog', label: 'Fog', icon: CloudFog },
+  ];
+
+  const seasonOptions: Array<{ id: SeasonModeSetting; label: string; icon: typeof Sun }> = [
+    { id: 'auto', label: 'Auto', icon: Sparkles },
+    { id: 'spring', label: 'Spring', icon: Flower2 },
+    { id: 'summer', label: 'Summer', icon: Sun },
+    { id: 'autumn', label: 'Autumn', icon: Leaf },
+    { id: 'winter', label: 'Winter', icon: Snowflake },
+  ];
 
   return (
     <div
@@ -38,7 +69,7 @@ export function CustomizationModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#131316] p-6 shadow-2xl space-y-6"
+        className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#131316] p-6 shadow-2xl space-y-6"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
@@ -56,39 +87,6 @@ export function CustomizationModal({
           >
             <X className="w-4 h-4" />
           </button>
-        </div>
-
-        {/* Theme Mode */}
-        <div className="space-y-2.5">
-          <label className="block text-xs font-medium text-slate-500 dark:text-zinc-400">
-            Appearance Theme
-          </label>
-          <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 dark:bg-white/5">
-            <button
-              type="button"
-              onClick={() => updatePreferences({ themeMode: 'dark' })}
-              className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-sm font-medium transition-colors ${
-                preferences.themeMode === 'dark'
-                  ? 'bg-white dark:bg-zinc-800 text-slate-900 dark:text-white shadow-sm'
-                  : 'text-slate-600 dark:text-zinc-400'
-              }`}
-            >
-              <Moon className="w-4 h-4" />
-              <span>Dark</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => updatePreferences({ themeMode: 'light' })}
-              className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-sm font-medium transition-colors ${
-                preferences.themeMode === 'light'
-                  ? 'bg-white dark:bg-zinc-800 text-slate-900 dark:text-white shadow-sm'
-                  : 'text-slate-600 dark:text-zinc-400'
-              }`}
-            >
-              <Sun className="w-4 h-4" />
-              <span>Light</span>
-            </button>
-          </div>
         </div>
 
         {/* Dynamic Ink Mode */}
@@ -171,6 +169,88 @@ export function CustomizationModal({
           </div>
         </div>
 
+        {/* Weather-Reactive UI Atmosphere */}
+        <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-white/10">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <div className="text-sm font-medium text-slate-900 dark:text-white">
+                Weather Atmosphere
+              </div>
+              <div className="text-xs text-slate-500 dark:text-zinc-400">
+                {weather
+                  ? `${weather.city ? `${weather.city} · ` : ''}${weather.temperatureC !== null ? `${weather.temperatureC}°C · ` : ''}${activeCondition.charAt(0).toUpperCase() + activeCondition.slice(1)}`
+                  : 'Automatically shifts UI mood with local weather'}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => refreshWeather(true)}
+              disabled={weatherLoading}
+              aria-label="Refresh live weather"
+              title="Refresh live weather"
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-white/10 disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${weatherLoading ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+          <div className="grid grid-cols-4 gap-1.5">
+            {weatherOptions.map((opt) => {
+              const Icon = opt.icon;
+              const selected = modeSetting === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setModeSetting(opt.id)}
+                  className={`flex items-center justify-center gap-1 py-2 px-1.5 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap ${
+                    selected
+                      ? 'bg-slate-900 text-white dark:bg-white dark:text-black shadow-xs'
+                      : 'bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Icon className="w-3 h-3 shrink-0" />
+                  <span>{opt.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Search Bar Season Theme */}
+        <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-white/10">
+          <div>
+            <div className="text-sm font-medium text-slate-900 dark:text-white">
+              Search Bar Season
+            </div>
+            <div className="text-xs text-slate-500 dark:text-zinc-400">
+              {seasonModeSetting === 'auto'
+                ? `Auto · Currently ${realtimeSeason.charAt(0).toUpperCase() + realtimeSeason.slice(1)}`
+                : `Previewing ${activeSeason.charAt(0).toUpperCase() + activeSeason.slice(1)}`}
+            </div>
+          </div>
+          <div className="grid grid-cols-5 gap-1.5">
+            {seasonOptions.map((opt) => {
+              const Icon = opt.icon;
+              const selected = seasonModeSetting === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setSeasonModeSetting(opt.id)}
+                  className={`flex items-center justify-center gap-1 py-2 px-1 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap ${
+                    selected
+                      ? 'bg-slate-900 text-white dark:bg-white dark:text-black shadow-xs'
+                      : 'bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Icon className="w-3 h-3 shrink-0" />
+                  <span>{opt.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Reduced Motion */}
         <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-white/10">
           <div>
@@ -246,7 +326,7 @@ export function CustomizationModal({
         <p className="text-xs text-slate-500 dark:text-zinc-400">
           {user
             ? `Synced to your account (${user.email}).`
-            : 'Saved locally on this browser. Sign in with Google to sync across devices.'}
+            : 'Saved locally on this browser. Connect YouTube Music or Spotify to sync across devices.'}
         </p>
       </div>
     </div>

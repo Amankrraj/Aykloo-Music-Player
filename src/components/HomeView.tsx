@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  Check,
   Disc3,
   Download,
   FolderOpen,
@@ -9,17 +10,16 @@ import {
   LayoutGrid,
   List,
   ListFilter,
-  ListMusic,
   Loader2,
-  Moon,
+  LogOut,
   Music,
+  Palette,
   Play,
   Plus,
   RefreshCw,
   Search,
   Shuffle,
   SlidersHorizontal,
-  Sun,
   Upload,
   User as UserIcon,
   X,
@@ -30,10 +30,9 @@ import { extractPaletteFromImage } from '../lib/colorExtractor';
 import { formatDuration } from '../lib/formatters';
 import type { Track } from '../types/music';
 import { ArtworkImage } from './ArtworkImage';
-import { AurisLogoMark } from './AurisLogoMark';
 import { TrackRow } from './TrackRow';
 
-type HomeSubTab = 'tracks' | 'albums' | 'artists' | 'playlists' | 'folders';
+type HomeSubTab = 'all' | 'music' | 'tracks' | 'albums' | 'artists' | 'playlists' | 'folders';
 type AudioSourceFilter = 'all' | 'online' | 'offline';
 type SortField = 'title' | 'artist' | 'duration';
 
@@ -50,6 +49,43 @@ const QUICK_GENRES = [
   'Ambient',
 ];
 
+const MIX_ACCENTS = [
+  '#22D3EE',
+  '#FACC15',
+  '#FB7185',
+  '#A78BFA',
+  '#34D399',
+  '#FB923C',
+];
+
+function getTimeGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour >= 5 && hour < 12) return 'Good morning';
+  if (hour >= 12 && hour < 17) return 'Good afternoon';
+  if (hour >= 17 && hour < 21) return 'Good evening';
+  return 'Good night';
+}
+
+function YouTubeLogoIcon({ className = 'w-5 h-5' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+      <path
+        fill="#FF0000"
+        d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814z"
+      />
+      <path fill="#FFFFFF" d="M9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
+    </svg>
+  );
+}
+
+function SpotifyLogoIcon({ className = 'w-5 h-5' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="#1DB954" className={className} aria-hidden="true">
+      <path d="M12 2C6.477 2 2 6.477 2 12s4.477 10 10 10 10-4.477 10-10S17.523 2 12 2zm4.586 14.424a.623.623 0 01-.857.208c-2.348-1.435-5.304-1.76-8.785-.964a.623.623 0 11-.277-1.215c3.809-.87 7.077-.496 9.713 1.115.293.18.385.563.206.856zm1.224-2.724a.78.78 0 01-1.072.257c-2.687-1.652-6.785-2.13-9.965-1.166a.78.78 0 01-.452-1.493c3.632-1.102 8.147-.568 11.233 1.328a.78.78 0 01.256 1.074zm.105-2.835c-3.223-1.914-8.54-2.09-11.618-1.156a.935.935 0 11-.542-1.79c3.532-1.072 9.404-.865 13.115 1.338a.935.935 0 01-.955 1.608z" />
+    </svg>
+  );
+}
+
 interface HomeViewProps {
   tracks: Track[];
   selectedGenre: string;
@@ -64,6 +100,7 @@ interface HomeViewProps {
   onCreatePlaylist: () => void;
   onOpenCustomization: () => void;
   onOpenSpotifySync: () => void;
+  onOpenYouTubeMusicSync?: () => void;
   onNotify: (msg: string) => void;
   onRequireAuth: () => void;
 }
@@ -80,6 +117,7 @@ export function HomeView({
   onCreatePlaylist,
   onOpenCustomization,
   onOpenSpotifySync,
+  onOpenYouTubeMusicSync,
   onNotify,
   onRequireAuth,
 }: HomeViewProps) {
@@ -87,7 +125,6 @@ export function HomeView({
     currentTrack,
     playTrack,
     togglePlayPause,
-    setIsNowPlayingOpen,
     downloadTrack,
     downloadingIds,
     offlineTracks,
@@ -96,28 +133,100 @@ export function HomeView({
   } = useAudioPlayer();
   const {
     user,
-    preferences,
-    updatePreferences,
+    logout,
+    favorites,
     favoriteIds,
     toggleFavorite,
     playlists,
+    loadPlaylistTracks,
   } = useCloudLibrary();
 
-  const [subTab, setSubTab] = useState<HomeSubTab>('albums');
+  const [subTab, setSubTab] = useState<HomeSubTab>('all');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [sourceFilter, setSourceFilter] = useState<AudioSourceFilter>('all');
   const [sortField, setSortField] = useState<SortField>('title');
   const [sortAsc, setSortAsc] = useState<boolean>(true);
   const [filterDrawerOpen, setFilterDrawerOpen] = useState<boolean>(false);
+  const [inlineSearchOpen, setInlineSearchOpen] = useState<boolean>(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState<boolean>(false);
+  const [ytMusicLinked, setYtMusicLinked] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('aykloo_ytmusic_connected') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [spotifyLinked, setSpotifyLinked] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('aykloo_spotify_connected') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [activeProvider, setActiveProvider] = useState<string>(() => {
+    try {
+      return localStorage.getItem('aykloo_active_provider') || '';
+    } catch {
+      return '';
+    }
+  });
+
+  useEffect(() => {
+    const syncProviders = () => {
+      try {
+        setYtMusicLinked(localStorage.getItem('aykloo_ytmusic_connected') === '1');
+        setSpotifyLinked(localStorage.getItem('aykloo_spotify_connected') === '1');
+        setActiveProvider(localStorage.getItem('aykloo_active_provider') || '');
+      } catch {
+        setYtMusicLinked(false);
+        setSpotifyLinked(false);
+        setActiveProvider('');
+      }
+    };
+    window.addEventListener('aykloo-ytmusic-change', syncProviders);
+    window.addEventListener('aykloo-spotify-change', syncProviders);
+    return () => {
+      window.removeEventListener('aykloo-ytmusic-change', syncProviders);
+      window.removeEventListener('aykloo-spotify-change', syncProviders);
+    };
+  }, []);
+
+  const badgeProvider =
+    activeProvider === 'spotify' && spotifyLinked
+      ? 'spotify'
+      : activeProvider === 'youtube' && ytMusicLinked
+        ? 'youtube'
+        : ytMusicLinked
+          ? 'youtube'
+          : spotifyLinked
+            ? 'spotify'
+            : null;
 
   const [queryText, setQueryText] = useState<string>('');
+  const [greeting, setGreeting] = useState<string>(() => getTimeGreeting());
   const [remoteSearchTracks, setRemoteSearchTracks] = useState<Track[]>([]);
   const [searchingRemote, setSearchingRemote] = useState<boolean>(false);
   const [selectedArtistFilter, setSelectedArtistFilter] = useState<string | null>(null);
   const [listHeroRgb, setListHeroRgb] = useState<string>('115, 38, 128');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const inlineSearchRef = useRef<HTMLInputElement | null>(null);
 
-  // Convert offline cached records into playable Track items so Folders / ALL AUDIO include them
+  useEffect(() => {
+    const syncGreeting = () => {
+      const next = getTimeGreeting();
+      setGreeting((prev) => (prev === next ? prev : next));
+    };
+    syncGreeting();
+    const interval = window.setInterval(syncGreeting, 15000);
+    window.addEventListener('focus', syncGreeting);
+    document.addEventListener('visibilitychange', syncGreeting);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', syncGreeting);
+      document.removeEventListener('visibilitychange', syncGreeting);
+    };
+  }, []);
+
   const offlineAsTracks: Track[] = useMemo(
     () =>
       offlineTracks.map((rec) => {
@@ -139,7 +248,6 @@ export function HomeView({
     [offlineTracks]
   );
 
-  // Live online catalog search directly from Home search bar
   useEffect(() => {
     const trimmed = queryText.trim();
     if (trimmed.length < 2) {
@@ -164,7 +272,6 @@ export function HomeView({
     return () => window.clearTimeout(timer);
   }, [queryText]);
 
-  // Combined pool depending on sourceFilter + search query
   const activePool = useMemo(() => {
     const trimmed = queryText.trim().toLowerCase();
     let base: Track[] = [];
@@ -219,7 +326,6 @@ export function HomeView({
     sortAsc,
   ]);
 
-  // Build Album cards cleanly (using albumId or grouping tracks by albumName)
   const albumCards = useMemo(() => {
     const map = new Map<
       string,
@@ -253,7 +359,11 @@ export function HomeView({
       }
     }
 
-    const list = Array.from(map.values());
+    return Array.from(map.values());
+  }, [activePool]);
+
+  const sortedAlbumCards = useMemo(() => {
+    const list = [...albumCards];
     list.sort((a, b) => {
       const cmp =
         sortField === 'artist'
@@ -262,9 +372,8 @@ export function HomeView({
       return sortAsc ? cmp : -cmp;
     });
     return list;
-  }, [activePool, sortField, sortAsc]);
+  }, [albumCards, sortField, sortAsc]);
 
-  // Build Artist cards
   const artistCards = useMemo(() => {
     const map = new Map<
       string,
@@ -289,13 +398,117 @@ export function HomeView({
     );
   }, [activePool, sortAsc]);
 
-  const isDark = preferences.themeMode === 'dark';
+  // Quick-Access 2-column horizontal tiles (matching top 2-column grid in reference screenshot)
+  const quickAccessTiles = useMemo(() => {
+    const items: {
+      id: string;
+      title: string;
+      artworkUrl: string;
+      onClick: () => void;
+    }[] = [];
 
-  const handleToggleDarkMood = () => {
-    const next = isDark ? 'light' : 'dark';
-    updatePreferences({ themeMode: next });
-    onNotify(next === 'dark' ? 'Dark Mood enabled' : 'Light Mode enabled');
-  };
+    if (favorites.length > 0) {
+      items.push({
+        id: 'fav-quick',
+        title: 'Liked Songs',
+        artworkUrl: favorites[0]?.artworkLargeUrl || favorites[0]?.artworkUrl || '',
+        onClick: () => playTrack(favorites[0], favorites, 'Liked Songs'),
+      });
+    }
+
+    if (offlineAsTracks.length > 0) {
+      items.push({
+        id: 'offline-quick',
+        title: 'Offline & Local',
+        artworkUrl: offlineAsTracks[0]?.artworkLargeUrl || offlineAsTracks[0]?.artworkUrl || '',
+        onClick: () => {
+          setSourceFilter('offline');
+          setSubTab('tracks');
+          setViewMode('list');
+        },
+      });
+    }
+
+    for (const pl of playlists.slice(0, 3)) {
+      items.push({
+        id: `pl-${pl.id}`,
+        title: pl.name,
+        artworkUrl: pl.coverUrl || tracks[0]?.artworkUrl || '',
+        onClick: async () => {
+          const plItems = await loadPlaylistTracks(pl.id);
+          if (plItems.length > 0) {
+            const converted: Track[] = plItems.map((item) => ({
+              id: item.trackId,
+              title: item.title,
+              artist: item.artist,
+              genre: item.genre || 'Playlist',
+              duration: item.duration,
+              artworkUrl: item.artworkUrl,
+              artworkLargeUrl: item.artworkUrl,
+              streamUrl: `/api/tracks/${encodeURIComponent(item.trackId)}/stream`,
+              downloadUrl: `/api/tracks/${encodeURIComponent(item.trackId)}/download`,
+              audioSpec: '44.1 kHz · AAC',
+            }));
+            playTrack(converted[0], converted, pl.name);
+          } else {
+            setSubTab('playlists');
+          }
+        },
+      });
+    }
+
+    for (const album of albumCards) {
+      if (items.length >= 8) break;
+      if (items.some((x) => x.title.toLowerCase() === album.title.toLowerCase())) continue;
+      items.push({
+        id: `alb-${album.key}`,
+        title: album.title,
+        artworkUrl: album.artworkUrl,
+        onClick: () => {
+          if (album.albumId && onOpenAlbum) {
+            onOpenAlbum(album.albumId, album.tracks[0]);
+          } else {
+            playTrack(album.tracks[0], album.tracks, album.title);
+          }
+        },
+      });
+    }
+
+    return items.slice(0, 8);
+  }, [favorites, offlineAsTracks, playlists, tracks, albumCards, onOpenAlbum, playTrack, loadPlaylistTracks]);
+
+  // Curated Daily Mixes backed by real live tracks
+  const dailyMixes = useMemo(() => {
+    const source = tracks.length > 0 ? tracks : activePool;
+    if (source.length === 0) return [];
+    const mixes: {
+      id: string;
+      title: string;
+      code: string;
+      subtitle: string;
+      accent: string;
+      artworkUrl: string;
+      queue: Track[];
+    }[] = [];
+
+    const chunkSize = Math.max(4, Math.ceil(source.length / 4));
+    for (let i = 0; i < 4; i++) {
+      const slice = source.slice(i * chunkSize, (i + 1) * chunkSize);
+      const list = slice.length > 0 ? slice : source.slice(0, 6);
+      const lead = list[0];
+      const names = Array.from(new Set(list.slice(0, 3).map((t) => t.artist.split(',')[0].trim()))).join(', ');
+      mixes.push({
+        id: `mix-${i + 1}`,
+        title: `Daily Mix ${i + 1}`,
+        code: `0${i + 1}`,
+        subtitle: names || 'Aykloo Mix',
+        accent: MIX_ACCENTS[i % MIX_ACCENTS.length],
+        artworkUrl: lead?.artworkLargeUrl || lead?.artworkUrl || '',
+        queue: list,
+      });
+    }
+    return mixes;
+  }, [tracks, activePool]);
 
   const handleCycleSource = () => {
     setSourceFilter((prev) =>
@@ -341,6 +554,9 @@ export function HomeView({
     }
   };
 
+  const isEditorialFeed = (subTab === 'all' || subTab === 'music') && !queryText.trim();
+  const displayName = user?.displayName?.split(' ')[0] || 'Aykloo Listener';
+
   return (
     <div className="space-y-4">
       <input
@@ -355,143 +571,248 @@ export function HomeView({
         }}
       />
 
-      {/* Top Strip: Aykloo Brand Pill + Spotify Sync + Dark Mood Toggle + Scan + Queue */}
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <button
-          type="button"
-          onClick={onOpenCustomization}
-          className="inline-flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full bg-white/95 dark:bg-white/[0.06] border border-slate-200/90 dark:border-white/10 shadow-xs text-xs font-bold tracking-wide text-slate-800 dark:text-zinc-100 hover:border-[var(--auris-accent)] transition-colors whitespace-nowrap"
-        >
-          <AurisLogoMark className="w-10 h-6 rounded-full" />
-          <span>Aykloo</span>
-        </button>
+      {/* Editorial Top Header: Greeting + Profile/Action Circles */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h1 className="font-display text-2xl sm:text-[28px] font-bold tracking-tight text-slate-900 dark:text-white truncate">
+            {greeting}
+          </h1>
+        </div>
 
-        <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setInlineSearchOpen((v) => !v);
+              window.setTimeout(() => inlineSearchRef.current?.focus(), 40);
+            }}
+            aria-label="Search library"
+            title="Search tracks, albums, artists"
+            className={`w-9 h-9 rounded-full flex items-center justify-center border transition-colors ${
+              inlineSearchOpen || queryText
+                ? 'bg-slate-900 text-white dark:bg-white dark:text-zinc-950 border-transparent'
+                : 'bg-white/90 dark:bg-[#19191C] border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-zinc-200 hover:bg-white dark:hover:bg-[#242428]'
+            }`}
+          >
+            <Search className="w-4 h-4" />
+          </button>
+
           <button
             type="button"
             onClick={onOpenSpotifySync}
             title="Sync Spotify Liked Songs & Playlists"
-            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full bg-[#1DB954]/15 hover:bg-[#1DB954]/25 border border-[#1DB954]/30 text-xs font-semibold text-emerald-700 dark:text-[#1ed760] transition-colors whitespace-nowrap"
+            aria-label="Spotify Sync"
+            className="w-9 h-9 rounded-full bg-[#1DB954]/15 hover:bg-[#1DB954]/25 border border-[#1DB954]/30 flex items-center justify-center text-emerald-700 dark:text-[#1ed760] transition-colors"
           >
-            <svg viewBox="0 0 24 24" fill="currentColor" className="w-3.5 h-3.5" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4" aria-hidden="true">
               <path d="M12 2C6.477 2 2 6.477 2 12s4.477 10 10 10 10-4.477 10-10S17.523 2 12 2zm4.586 14.424a.623.623 0 01-.857.208c-2.348-1.435-5.304-1.76-8.785-.964a.623.623 0 11-.277-1.215c3.809-.87 7.077-.496 9.713 1.115.293.18.385.563.206.856zm1.224-2.724a.78.78 0 01-1.072.257c-2.687-1.652-6.785-2.13-9.965-1.166a.78.78 0 01-.452-1.493c3.632-1.102 8.147-.568 11.233 1.328a.78.78 0 01.256 1.074zm.105-2.835c-3.223-1.914-8.54-2.09-11.618-1.156a.935.935 0 11-.542-1.79c3.532-1.072 9.404-.865 13.115 1.338a.935.935 0 01-.955 1.608z" />
             </svg>
-            <span className="hidden sm:inline">Spotify</span>
           </button>
 
-          <button
-            type="button"
-            onClick={handleToggleDarkMood}
-            aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mood'}
-            title={isDark ? 'Switch to Light Mode' : 'Enable Dark Mood'}
-            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full bg-white/90 dark:bg-white/[0.08] border border-slate-200/90 dark:border-white/10 shadow-xs text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-white dark:hover:bg-white/15 transition-colors whitespace-nowrap"
-          >
-            {isDark ? (
-              <>
-                <Moon className="w-3.5 h-3.5" style={{ color: 'var(--auris-accent)' }} />
-                <span>Dark</span>
-              </>
-            ) : (
-              <>
-                <Sun className="w-3.5 h-3.5 text-amber-500" />
-                <span>Light</span>
-              </>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleScanLibrary}
-            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full bg-white/90 dark:bg-white/[0.08] border border-slate-200/90 dark:border-white/10 shadow-xs text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-white dark:hover:bg-white/15 transition-colors whitespace-nowrap"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Scan</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsNowPlayingOpen(true)}
-            aria-label="Open Now Playing & Queue"
-            className="w-8 h-8 rounded-full bg-white/90 dark:bg-white/[0.08] border border-slate-200/90 dark:border-white/10 shadow-xs flex items-center justify-center text-slate-700 dark:text-zinc-200 hover:bg-white dark:hover:bg-white/15 transition-colors"
-          >
-            <ListMusic className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </div>
-
-      {/* Rounded Search Pill + Filter Button */}
-      <div className="flex items-center gap-2">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 dark:text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="search"
-            value={queryText}
-            onChange={(e) => setQueryText(e.target.value)}
-            placeholder="Search tracks, albums, artists..."
-            aria-label="Search tracks, albums, artists"
-            className="w-full pl-10 pr-9 py-2.5 rounded-full bg-white/95 dark:bg-[#141418] border border-slate-200/90 dark:border-white/10 shadow-xs text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-[var(--auris-accent)]"
-          />
-          {queryText && (
+          <div className="relative">
             <button
               type="button"
-              onClick={() => setQueryText('')}
-              aria-label="Clear search"
-              className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-full text-slate-400 hover:text-slate-700 dark:hover:text-white"
+              onClick={() => setAccountMenuOpen((o) => !o)}
+              title={
+                badgeProvider === 'youtube'
+                  ? 'YouTube Music Connected'
+                  : badgeProvider === 'spotify'
+                    ? 'Spotify Connected'
+                    : 'Account & Settings'
+              }
+              aria-label="Account and Music Sync"
+              className={`w-10 h-10 rounded-full overflow-hidden border flex items-center justify-center shadow-sm transition-colors ${
+                badgeProvider === 'youtube'
+                  ? 'border-[#FF0000]/45 bg-[#1B1212]'
+                  : badgeProvider === 'spotify'
+                    ? 'border-[#1DB954]/45 bg-[#101C14]'
+                    : 'border-white/20 bg-[#161618] hover:border-[var(--auris-accent)]'
+              }`}
             >
-              <X className="w-3.5 h-3.5" />
+              {badgeProvider === 'youtube' ? (
+                <YouTubeLogoIcon className="w-5 h-5" />
+              ) : badgeProvider === 'spotify' ? (
+                <SpotifyLogoIcon className="w-5 h-5" />
+              ) : user?.photoURL ? (
+                <img
+                  src={user.photoURL}
+                  alt={user.displayName || 'Profile'}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <UserIcon className="w-4 h-4 text-zinc-300" />
+              )}
             </button>
-          )}
-        </div>
 
-        <button
-          type="button"
-          onClick={() => setFilterDrawerOpen((v) => !v)}
-          aria-label="Filter by genre"
-          className={`w-10 h-10 rounded-full border shadow-xs flex items-center justify-center transition-colors shrink-0 ${
-            filterDrawerOpen || selectedGenre !== 'All'
-              ? 'bg-[#2A303B] text-white dark:bg-white dark:text-zinc-950 border-transparent'
-              : 'bg-white/95 dark:bg-[#141418] border-slate-200/90 dark:border-white/10 text-slate-700 dark:text-zinc-200'
-          }`}
-        >
-          <ListFilter className="w-4 h-4" />
-        </button>
+            {accountMenuOpen && (
+              <>
+                <div
+                  className="fixed inset-0 z-30"
+                  onClick={() => setAccountMenuOpen(false)}
+                />
+                <div className="absolute right-0 top-12 z-40 w-64 rounded-2xl border border-white/15 bg-[#16161B]/95 backdrop-blur-2xl p-2 shadow-2xl text-xs space-y-1">
+                  {user && (
+                    <div className="px-3 py-2 border-b border-white/10">
+                      <div className="font-semibold text-white truncate">
+                        {user.displayName || 'Listener'}
+                      </div>
+                      <div className="text-[11px] text-zinc-400 truncate">
+                        {user.email}
+                      </div>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAccountMenuOpen(false);
+                      if (onOpenYouTubeMusicSync) onOpenYouTubeMusicSync();
+                      else onRequireAuth();
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-[#FF0000]/10 hover:bg-[#FF0000]/20 text-left font-semibold text-white"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <YouTubeLogoIcon className="w-4 h-4 shrink-0" />
+                      <span>{ytMusicLinked ? 'YouTube Music (Connected)' : 'Login with YouTube Music'}</span>
+                    </span>
+                    {ytMusicLinked && <Check className="w-3.5 h-3.5 text-emerald-500" />}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAccountMenuOpen(false);
+                      onOpenSpotifySync();
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-[#1DB954]/10 hover:bg-[#1DB954]/20 text-left font-semibold text-[#1ed760]"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <SpotifyLogoIcon className="w-4 h-4 shrink-0" />
+                      <span>{spotifyLinked ? 'Spotify (Connected)' : 'Login with Spotify'}</span>
+                    </span>
+                    {spotifyLinked && <Check className="w-3.5 h-3.5 text-[#1ed760]" />}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAccountMenuOpen(false);
+                      onOpenCustomization();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-white/10 text-left text-zinc-200"
+                  >
+                    <Palette className="w-3.5 h-3.5" />
+                    <span>Customization &amp; Theme</span>
+                  </button>
+
+                  {user && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setAccountMenuOpen(false);
+                        setYtMusicLinked(false);
+                        try {
+                          localStorage.removeItem('aykloo_ytmusic_connected');
+                          window.dispatchEvent(new Event('aykloo-ytmusic-change'));
+                        } catch {
+                          // ignore
+                        }
+                        await logout();
+                        onNotify('Signed out');
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-rose-500/10 text-left text-rose-400"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>Sign Out</span>
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
       </div>
 
-      {/* Optional Expandable Genre Strip when Filter icon is toggled */}
-      {filterDrawerOpen && (
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-          {QUICK_GENRES.map((g) => {
-            const active = selectedGenre === g;
-            return (
-              <button
-                key={g}
-                type="button"
-                onClick={() => onSelectGenre(g)}
-                className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                  active
-                    ? 'text-white shadow-xs'
-                    : 'bg-white/90 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300'
-                }`}
-                style={
-                  active
-                    ? {
-                        backgroundColor: 'var(--auris-accent)',
-                        color: 'var(--auris-accent-contrast)',
-                      }
-                    : undefined
-                }
-              >
-                {g}
-              </button>
-            );
-          })}
+      {/* Expandable Search + Genre Filter Row (visible when toggled or searching) */}
+      {(inlineSearchOpen || queryText.trim().length > 0 || filterDrawerOpen) && (
+        <div className="space-y-2.5">
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 dark:text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                ref={inlineSearchRef}
+                type="search"
+                value={queryText}
+                onChange={(e) => setQueryText(e.target.value)}
+                placeholder="Search tracks, albums, artists..."
+                aria-label="Search tracks, albums, artists"
+                className="w-full pl-10 pr-9 py-2.5 rounded-full bg-white/95 dark:bg-[#19191C] border border-slate-200/90 dark:border-white/10 shadow-xs text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-[var(--auris-accent)]"
+              />
+              {queryText && (
+                <button
+                  type="button"
+                  onClick={() => setQueryText('')}
+                  aria-label="Clear search"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-full text-slate-400 hover:text-slate-700 dark:hover:text-white"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setFilterDrawerOpen((v) => !v)}
+              aria-label="Filter by genre"
+              className={`w-10 h-10 rounded-full border shadow-xs flex items-center justify-center transition-colors shrink-0 ${
+                filterDrawerOpen || selectedGenre !== 'All'
+                  ? 'bg-slate-900 text-white dark:bg-white dark:text-zinc-950 border-transparent'
+                  : 'bg-white/95 dark:bg-[#19191C] border-slate-200/90 dark:border-white/10 text-slate-700 dark:text-zinc-200'
+              }`}
+            >
+              <ListFilter className="w-4 h-4" />
+            </button>
+          </div>
+
+          {filterDrawerOpen && (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+              {QUICK_GENRES.map((g) => {
+                const active = selectedGenre === g;
+                return (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => onSelectGenre(g)}
+                    className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                      active
+                        ? 'text-white shadow-xs'
+                        : 'bg-white/90 dark:bg-[#1F1F23] border border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300'
+                    }`}
+                    style={
+                      active
+                        ? {
+                            backgroundColor: 'var(--auris-accent)',
+                            color: 'var(--auris-accent-contrast)',
+                          }
+                        : undefined
+                    }
+                  >
+                    {g}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
-      {/* 5-Tab Segmented Pill Bar: Tracks | Albums | Artists | Playlists | Folders */}
+      {/* Clean Filter Pill Bar matching Screenshot: All | Music | Tracks | Albums | Artists | Playlists | Folders */}
       <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
         {(
           [
+            { id: 'all', label: 'All' },
+            { id: 'music', label: 'Music' },
             { id: 'tracks', label: 'Tracks' },
             { id: 'albums', label: 'Albums' },
             { id: 'artists', label: 'Artists' },
@@ -508,10 +829,10 @@ export function HomeView({
                 setSubTab(tab.id);
                 if (tab.id !== 'tracks') setSelectedArtistFilter(null);
               }}
-              className={`px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-all ${
+              className={`px-4 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-all ${
                 active
-                  ? 'bg-[#2B323D] text-white dark:bg-white dark:text-zinc-950 shadow-sm'
-                  : 'bg-white/90 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.08] text-slate-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-white/10'
+                  ? 'bg-slate-900 text-white dark:bg-white dark:text-black shadow-xs'
+                  : 'bg-white/90 dark:bg-[#1A1A1D] border border-slate-200/80 dark:border-white/[0.04] text-slate-700 dark:text-zinc-200 hover:bg-white dark:hover:bg-[#252529]'
               }`}
             >
               {tab.label}
@@ -520,69 +841,81 @@ export function HomeView({
         })}
       </div>
 
-      {/* Filter / Sort / Grid-List Control Row */}
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={handleCycleSource}
-            className="px-3 py-1.5 rounded-full bg-white/90 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.08] text-[11px] font-semibold tracking-wide uppercase text-slate-700 dark:text-zinc-200 hover:bg-white dark:hover:bg-white/10 transition-colors"
-          >
-            {sourceFilter === 'all'
-              ? 'ALL AUDIO'
-              : sourceFilter === 'online'
-                ? 'ONLINE'
-                : 'OFFLINE'}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleCycleSort}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white/90 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.08] text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-white dark:hover:bg-white/10 transition-colors"
-          >
-            <SlidersHorizontal className="w-3 h-3" />
-            <span className="capitalize">{sortField}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setSortAsc((v) => !v)}
-            aria-label={sortAsc ? 'Sort Ascending' : 'Sort Descending'}
-            className="w-7 h-7 rounded-full bg-white/90 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.08] flex items-center justify-center text-slate-700 dark:text-zinc-200 hover:bg-white dark:hover:bg-white/10 transition-colors"
-          >
-            {sortAsc ? <ArrowUp className="w-3.5 h-3.5" /> : <ArrowDown className="w-3.5 h-3.5" />}
-          </button>
-
-          {selectedArtistFilter && (
+      {/* Filter / Sort / Grid-List Toolbar for Detailed Browsing Sub-Tabs */}
+      {!isEditorialFeed && (
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setSelectedArtistFilter(null)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-900 text-white dark:bg-white dark:text-zinc-950"
+              onClick={handleCycleSource}
+              className="px-3 py-1.5 rounded-full bg-white/90 dark:bg-[#1C1C20] border border-slate-200/80 dark:border-white/[0.08] text-[11px] font-semibold tracking-wide uppercase text-slate-700 dark:text-zinc-200"
             >
-              <span>{selectedArtistFilter}</span>
-              <X className="w-3 h-3" />
+              {sourceFilter === 'all'
+                ? 'ALL AUDIO'
+                : sourceFilter === 'online'
+                  ? 'ONLINE'
+                  : 'OFFLINE'}
             </button>
-          )}
-        </div>
 
-        <button
-          type="button"
-          onClick={() => setViewMode((m) => (m === 'grid' ? 'list' : 'grid'))}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/90 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.08] text-[11px] font-semibold uppercase tracking-wide text-slate-700 dark:text-zinc-200 hover:bg-white dark:hover:bg-white/10 transition-colors"
-        >
-          {viewMode === 'grid' ? (
-            <>
-              <LayoutGrid className="w-3.5 h-3.5" />
-              <span>GRID</span>
-            </>
-          ) : (
-            <>
-              <List className="w-3.5 h-3.5" />
-              <span>LIST</span>
-            </>
-          )}
-        </button>
-      </div>
+            <button
+              type="button"
+              onClick={handleCycleSort}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white/90 dark:bg-[#1C1C20] border border-slate-200/80 dark:border-white/[0.08] text-xs font-medium text-slate-700 dark:text-zinc-200"
+            >
+              <SlidersHorizontal className="w-3 h-3" />
+              <span className="capitalize">{sortField}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSortAsc((v) => !v)}
+              aria-label={sortAsc ? 'Sort Ascending' : 'Sort Descending'}
+              className="w-7 h-7 rounded-full bg-white/90 dark:bg-[#1C1C20] border border-slate-200/80 dark:border-white/[0.08] flex items-center justify-center text-slate-700 dark:text-zinc-200"
+            >
+              {sortAsc ? <ArrowUp className="w-3.5 h-3.5" /> : <ArrowDown className="w-3.5 h-3.5" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleScanLibrary}
+              title="Refresh & Scan"
+              aria-label="Scan library"
+              className="w-7 h-7 rounded-full bg-white/90 dark:bg-[#1C1C20] border border-slate-200/80 dark:border-white/[0.08] flex items-center justify-center text-slate-700 dark:text-zinc-200"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+
+            {selectedArtistFilter && (
+              <button
+                type="button"
+                onClick={() => setSelectedArtistFilter(null)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-900 text-white dark:bg-white dark:text-zinc-950"
+              >
+                <span>{selectedArtistFilter}</span>
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setViewMode((m) => (m === 'grid' ? 'list' : 'grid'))}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/90 dark:bg-[#1C1C20] border border-slate-200/80 dark:border-white/[0.08] text-[11px] font-semibold uppercase tracking-wide text-slate-700 dark:text-zinc-200"
+          >
+            {viewMode === 'grid' ? (
+              <>
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span>GRID</span>
+              </>
+            ) : (
+              <>
+                <List className="w-3.5 h-3.5" />
+                <span>LIST</span>
+              </>
+            )}
+          </button>
+        </div>
+      )}
 
       {error && (
         <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 flex items-center justify-between gap-4">
@@ -598,25 +931,257 @@ export function HomeView({
       )}
 
       {(loading || searchingRemote) && activePool.length === 0 ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3 sm:gap-3.5">
-          {[0, 1, 2, 3, 4, 5].map((n) => (
-            <div
-              key={n}
-              className="rounded-2xl bg-white dark:bg-[#141418] border border-slate-200/80 dark:border-white/[0.07] p-2.5 space-y-2.5 animate-pulse"
-            >
-              <div className="aspect-square rounded-xl bg-slate-200 dark:bg-white/10" />
-              <div className="h-3.5 w-3/4 rounded bg-slate-200 dark:bg-white/10" />
-              <div className="h-3 w-1/2 rounded bg-slate-200 dark:bg-white/10" />
-            </div>
-          ))}
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 gap-2">
+            {[0, 1, 2, 3, 4, 5].map((n) => (
+              <div
+                key={n}
+                className="h-[54px] rounded-md bg-white dark:bg-[#1C1C1F] animate-pulse"
+              />
+            ))}
+          </div>
+          <div className="flex gap-3 overflow-hidden">
+            {[0, 1, 2].map((n) => (
+              <div key={n} className="w-[144px] shrink-0 space-y-2 animate-pulse">
+                <div className="aspect-square rounded-lg bg-slate-200 dark:bg-[#1C1C1F]" />
+                <div className="h-3 w-3/4 rounded bg-slate-200 dark:bg-[#1C1C1F]" />
+              </div>
+            ))}
+          </div>
         </div>
       ) : null}
 
-      {/* SUB-TAB 1: ALBUMS (2-col clean grid matching the screenshot) */}
-      {subTab === 'albums' && albumCards.length > 0 && (
+      {/* EDITORIAL HOME FEED (DEFAULT 'All' / 'Music' VIEW MATCHING REFERENCE SCREENSHOT) */}
+      {isEditorialFeed && activePool.length > 0 && (
+        <div className="space-y-7">
+          {/* 1. 2-Column Compact Recent & Quick-Play Grid */}
+          {subTab === 'all' && quickAccessTiles.length > 0 && (
+            <section aria-label="Quick picks" className="grid grid-cols-2 gap-2">
+              {quickAccessTiles.map((tile) => (
+                <button
+                  key={tile.id}
+                  type="button"
+                  onClick={tile.onClick}
+                  className="group flex items-center h-[52px] sm:h-[58px] rounded-[6px] sm:rounded-lg overflow-hidden bg-white dark:bg-[#171719] hover:bg-slate-100 dark:hover:bg-[#222226] border border-slate-200/70 dark:border-white/[0.03] text-left shadow-xs transition-colors"
+                >
+                  <div className="w-[52px] sm:w-[58px] h-full shrink-0 bg-zinc-900 overflow-hidden">
+                    <ArtworkImage
+                      src={tile.artworkUrl}
+                      alt={tile.title}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
+                  </div>
+                  <span className="text-xs sm:text-[13px] font-semibold text-slate-900 dark:text-white truncate px-2.5">
+                    {tile.title}
+                  </span>
+                </button>
+              ))}
+            </section>
+          )}
+
+          {/* 2. "It's New Music Friday!" Horizontal Cover Shelf */}
+          <section className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-xl sm:text-[22px] font-bold tracking-tight text-slate-900 dark:text-white">
+                It&apos;s New Music Friday!
+              </h2>
+              <button
+                type="button"
+                onClick={() => setSubTab('albums')}
+                className="text-xs font-semibold text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white"
+              >
+                Show all
+              </button>
+            </div>
+
+            <div className="flex gap-3 overflow-x-auto pb-1 -mx-3 px-3 sm:mx-0 sm:px-0">
+              {albumCards.slice(0, 12).map((album) => {
+                const firstTrack = album.tracks[0];
+                return (
+                  <button
+                    key={album.key}
+                    type="button"
+                    onClick={() => {
+                      if (album.albumId && onOpenAlbum) {
+                        onOpenAlbum(album.albumId, firstTrack);
+                      } else {
+                        playTrack(firstTrack, album.tracks, album.title);
+                      }
+                    }}
+                    className="group w-[138px] sm:w-[158px] md:w-[170px] shrink-0 text-left"
+                  >
+                    <div className="relative aspect-square rounded-lg overflow-hidden bg-zinc-900 mb-2 shadow-sm">
+                      <ArtworkImage
+                        src={album.artworkUrl}
+                        alt={album.title}
+                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      />
+                      <span className="absolute top-2 left-2 w-5 h-5 rounded-full bg-black/55 backdrop-blur-md flex items-center justify-center">
+                        <Play className="w-2.5 h-2.5 text-white fill-current ml-0.5" />
+                      </span>
+                    </div>
+                    <div className="text-[13px] font-semibold truncate text-slate-900 dark:text-white leading-snug">
+                      {album.title}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
+                      {album.artist}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* 3. "Made For You" Personalized Daily Mixes Shelf */}
+          {dailyMixes.length > 0 && (
+            <section className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-display text-xl sm:text-[22px] font-bold tracking-tight text-slate-900 dark:text-white">
+                  Made For {displayName}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setSubTab('playlists')}
+                  className="text-xs font-semibold text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white"
+                >
+                  Mixes
+                </button>
+              </div>
+
+              <div className="flex gap-3 overflow-x-auto pb-1 -mx-3 px-3 sm:mx-0 sm:px-0">
+                {dailyMixes.map((mix) => (
+                  <button
+                    key={mix.id}
+                    type="button"
+                    onClick={() => playTrack(mix.queue[0], mix.queue, mix.title)}
+                    className="group w-[138px] sm:w-[158px] md:w-[170px] shrink-0 text-left"
+                  >
+                    <div className="relative aspect-square rounded-lg overflow-hidden bg-zinc-900 mb-2 shadow-sm">
+                      <ArtworkImage
+                        src={mix.artworkUrl}
+                        alt={mix.title}
+                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
+                      <span
+                        className="absolute top-2 left-2 w-5 h-5 rounded-full flex items-center justify-center shadow"
+                        style={{ backgroundColor: mix.accent }}
+                      >
+                        <Play className="w-2.5 h-2.5 text-black fill-current ml-0.5" />
+                      </span>
+                      <div className="absolute bottom-2 left-2 right-2 flex items-end justify-between gap-1">
+                        <span
+                          className="px-1.5 py-0.5 rounded-xs text-[10px] font-extrabold text-black leading-none"
+                          style={{ backgroundColor: mix.accent }}
+                        >
+                          Daily Mix
+                        </span>
+                        <span
+                          className="px-1.5 py-0.5 rounded-xs text-sm font-black text-black leading-none font-mono-tabular"
+                          style={{ backgroundColor: mix.accent }}
+                        >
+                          {mix.code}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="text-[13px] font-semibold truncate text-slate-900 dark:text-white leading-snug">
+                      {mix.title}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
+                      {mix.subtitle}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* 4. "Trending & Top Picks" Shelf + Quick Actions */}
+          <section className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-xl sm:text-[22px] font-bold tracking-tight text-slate-900 dark:text-white">
+                Top Picks Right Now
+              </h2>
+              <button
+                type="button"
+                onClick={() => {
+                  setSubTab('tracks');
+                  setViewMode('list');
+                }}
+                className="text-xs font-semibold text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white"
+              >
+                View tracks
+              </button>
+            </div>
+
+            <div className="flex gap-3 overflow-x-auto pb-1 -mx-3 px-3 sm:mx-0 sm:px-0">
+              {activePool.slice(0, 12).map((track) => {
+                const isCurrent = currentTrack?.id === track.id;
+                return (
+                  <button
+                    key={track.id}
+                    type="button"
+                    onClick={() =>
+                      isCurrent
+                        ? togglePlayPause()
+                        : playTrack(track, activePool, 'Top Picks')
+                    }
+                    className="group w-[138px] sm:w-[158px] md:w-[170px] shrink-0 text-left"
+                  >
+                    <div className="relative aspect-square rounded-lg overflow-hidden bg-zinc-900 mb-2 shadow-sm">
+                      <ArtworkImage
+                        src={track.artworkLargeUrl || track.artworkUrl}
+                        alt={track.title}
+                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      />
+                    </div>
+                    <div
+                      className="text-[13px] font-semibold truncate leading-snug text-slate-900 dark:text-white"
+                      style={isCurrent ? { color: 'var(--auris-accent)' } : undefined}
+                    >
+                      {track.title}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
+                      {track.artist}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* SEARCH RESULTS INSIDE HOME WHEN TYPING IN INLINE SEARCH ON 'All' / 'Music' */}
+      {(subTab === 'all' || subTab === 'music') && queryText.trim().length > 0 && (
+        <div className="divide-y divide-slate-200/70 dark:divide-white/[0.06] rounded-2xl border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#141417] p-1.5">
+          {activePool.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-500 dark:text-zinc-400">
+              No tracks matched &ldquo;{queryText.trim()}&rdquo;.
+            </div>
+          ) : (
+            activePool.map((track, idx) => (
+              <TrackRow
+                key={track.id}
+                track={track}
+                index={idx}
+                trackList={activePool}
+                sourceLabel={`Search · ${queryText.trim()}`}
+                onOpenAddToPlaylist={onOpenAddToPlaylist}
+                onOpenAlbum={onOpenAlbum}
+                onNotify={onNotify}
+                onRequireAuth={onRequireAuth}
+              />
+            ))
+          )}
+        </div>
+      )}
+
+      {/* SUB-TAB: ALBUMS */}
+      {subTab === 'albums' && sortedAlbumCards.length > 0 && (
         viewMode === 'grid' ? (
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3 sm:gap-3.5">
-            {albumCards.map((album) => {
+            {sortedAlbumCards.map((album) => {
               const firstTrack = album.tracks[0];
               return (
                 <button
@@ -666,7 +1231,7 @@ export function HomeView({
           </div>
         ) : (
           <div className="divide-y divide-slate-200/70 dark:divide-white/[0.06] rounded-2xl border border-slate-200 dark:border-white/[0.07] bg-white dark:bg-[#141418] p-1.5">
-            {albumCards.map((album) => (
+            {sortedAlbumCards.map((album) => (
               <button
                 key={album.key}
                 type="button"
@@ -697,7 +1262,7 @@ export function HomeView({
         )
       )}
 
-      {/* SUB-TAB 2: TRACKS */}
+      {/* SUB-TAB: TRACKS */}
       {subTab === 'tracks' && (
         activePool.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 dark:border-white/15 p-10 text-center space-y-3 text-sm text-slate-500 dark:text-zinc-400">
@@ -822,7 +1387,6 @@ export function HomeView({
             })}
           </div>
         ) : (
-          /* Atmospheric Blurred Hero + Clean Numbered Song Listing matching reference picture */
           <div
             className="relative overflow-hidden rounded-3xl border border-white/10 text-white shadow-xl"
             style={{
@@ -916,7 +1480,7 @@ export function HomeView({
         )
       )}
 
-      {/* SUB-TAB 3: ARTISTS */}
+      {/* SUB-TAB: ARTISTS */}
       {subTab === 'artists' && (
         <div className={viewMode === 'grid' ? 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3 sm:gap-3.5' : 'space-y-2'}>
           {artistCards.map((artist) => (
@@ -958,7 +1522,7 @@ export function HomeView({
         </div>
       )}
 
-      {/* SUB-TAB 4: PLAYLISTS */}
+      {/* SUB-TAB: PLAYLISTS */}
       {subTab === 'playlists' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -992,7 +1556,50 @@ export function HomeView({
             {playlists.map((pl) => (
               <div
                 key={pl.id}
-                className="rounded-2xl bg-white dark:bg-[#141418] border border-slate-200/90 dark:border-white/[0.07] p-2.5 shadow-xs"
+                onClick={async () => {
+                  const plItems = await loadPlaylistTracks(pl.id);
+                  if (plItems.length > 0) {
+                    const converted: Track[] = plItems.map((item) => ({
+                      id: item.trackId,
+                      title: item.title,
+                      artist: item.artist,
+                      genre: item.genre || 'Playlist',
+                      duration: item.duration,
+                      artworkUrl: item.artworkUrl,
+                      artworkLargeUrl: item.artworkUrl,
+                      streamUrl: `/api/tracks/${encodeURIComponent(item.trackId)}/stream`,
+                      downloadUrl: `/api/tracks/${encodeURIComponent(item.trackId)}/download`,
+                      audioSpec: '44.1 kHz · AAC',
+                    }));
+                    playTrack(converted[0], converted, pl.name);
+                  } else {
+                    onNotify(`"${pl.name}" has no tracks yet`);
+                  }
+                }}
+                role="button"
+                tabIndex={0}
+                onKeyDown={async (e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    const plItems = await loadPlaylistTracks(pl.id);
+                    if (plItems.length > 0) {
+                      const converted: Track[] = plItems.map((item) => ({
+                        id: item.trackId,
+                        title: item.title,
+                        artist: item.artist,
+                        genre: item.genre || 'Playlist',
+                        duration: item.duration,
+                        artworkUrl: item.artworkUrl,
+                        artworkLargeUrl: item.artworkUrl,
+                        streamUrl: `/api/tracks/${encodeURIComponent(item.trackId)}/stream`,
+                        downloadUrl: `/api/tracks/${encodeURIComponent(item.trackId)}/download`,
+                        audioSpec: '44.1 kHz · AAC',
+                      }));
+                      playTrack(converted[0], converted, pl.name);
+                    }
+                  }
+                }}
+                className="rounded-2xl bg-white dark:bg-[#141418] border border-slate-200/90 dark:border-white/[0.07] p-2.5 shadow-xs cursor-pointer"
               >
                 <div className="aspect-square rounded-xl overflow-hidden bg-zinc-900 mb-2">
                   <ArtworkImage src={pl.coverUrl} alt={pl.name} className="w-full h-full" />
@@ -1041,7 +1648,7 @@ export function HomeView({
         </div>
       )}
 
-      {/* SUB-TAB 5: FOLDERS */}
+      {/* SUB-TAB: FOLDERS */}
       {subTab === 'folders' && (
         <div className="space-y-4">
           <div className="rounded-2xl bg-white dark:bg-[#141418] border border-slate-200/90 dark:border-white/[0.07] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">

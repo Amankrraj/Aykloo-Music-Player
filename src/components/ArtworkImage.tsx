@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Disc3 } from 'lucide-react';
 
 interface ArtworkImageProps {
@@ -9,6 +9,10 @@ interface ArtworkImageProps {
 
 export function ArtworkImage({ src, alt, className = '' }: ArtworkImageProps) {
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
 
   if (!src || failed) {
     return (
@@ -29,6 +33,7 @@ export function ArtworkImage({ src, alt, className = '' }: ArtworkImageProps) {
       onError={() => setFailed(true)}
       className={`object-cover ${className}`}
       loading="lazy"
+      decoding="async"
     />
   );
 }

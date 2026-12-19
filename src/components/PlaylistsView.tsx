@@ -6,7 +6,6 @@ import {
   FolderPlus,
   ListMusic,
   Loader2,
-  LogIn,
   Play,
   Shuffle,
   Trash2,
@@ -21,6 +20,8 @@ import { TrackRow } from './TrackRow';
 interface PlaylistsViewProps {
   onCreatePlaylist: () => void;
   onOpenAddToPlaylist: (track: Track) => void;
+  onOpenSpotifySync?: () => void;
+  onOpenYouTubeMusicSync?: () => void;
   onNotify: (msg: string) => void;
   onRequireAuth: () => void;
 }
@@ -28,13 +29,14 @@ interface PlaylistsViewProps {
 export function PlaylistsView({
   onCreatePlaylist,
   onOpenAddToPlaylist,
+  onOpenSpotifySync,
+  onOpenYouTubeMusicSync,
   onNotify,
   onRequireAuth,
 }: PlaylistsViewProps) {
   const {
     user,
     playlists,
-    signInWithGoogle,
     loadPlaylistTracks,
     renamePlaylist,
     deletePlaylist,
@@ -51,6 +53,7 @@ export function PlaylistsView({
   const [editing, setEditing] = useState(false);
   const [editName, setEditName] = useState('');
   const [editDesc, setEditDesc] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const coverUrl = tracks[0]?.artworkLargeUrl || tracks[0]?.artworkUrl || selectedPlaylist?.coverUrl || '';
 
@@ -103,7 +106,7 @@ export function PlaylistsView({
     }
   };
 
-  if (!user) {
+  if (!user && playlists.length === 0) {
     return (
       <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#131316] p-8 md:p-12 text-center max-w-lg mx-auto my-8 space-y-4">
         <div
@@ -116,23 +119,43 @@ export function PlaylistsView({
           <ListMusic className="w-6 h-6" />
         </div>
         <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
-          Cloud-Synced Playlists
+          Sync Your Playlists
         </h2>
         <p className="text-sm text-slate-600 dark:text-zinc-400">
-          Sign in with your Google account to create playlists, save favorites, and sync your music library across every device.
+          Add your YouTube Music ID or Spotify link to automatically import playlists and favorite songs.
         </p>
-        <button
-          type="button"
-          onClick={signInWithGoogle}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition-transform active:scale-95"
-          style={{
-            backgroundColor: 'var(--auris-accent)',
-            color: 'var(--auris-accent-contrast)',
-          }}
-        >
-          <LogIn className="w-4 h-4" />
-          <span>Sign in with Google</span>
-        </button>
+        <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+          <button
+            type="button"
+            onClick={() => {
+              if (onOpenYouTubeMusicSync) onOpenYouTubeMusicSync();
+              else onRequireAuth();
+            }}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-[#FF0000]/12 hover:bg-[#FF0000]/20 border border-[#FF0000]/30 text-white transition-transform active:scale-95"
+          >
+            <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" aria-hidden="true">
+              <path
+                fill="#FF0000"
+                d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814z"
+              />
+              <path fill="#FFFFFF" d="M9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
+            </svg>
+            <span>YouTube Music</span>
+          </button>
+
+          {onOpenSpotifySync && (
+            <button
+              type="button"
+              onClick={onOpenSpotifySync}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-[#1DB954]/15 hover:bg-[#1DB954]/25 border border-[#1DB954]/30 text-[#1ed760] transition-transform active:scale-95"
+            >
+              <svg viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4 shrink-0" aria-hidden="true">
+                <path d="M12 2C6.477 2 2 6.477 2 12s4.477 10 10 10 10-4.477 10-10S17.523 2 12 2zm4.586 14.424a.623.623 0 01-.857.208c-2.348-1.435-5.304-1.76-8.785-.964a.623.623 0 11-.277-1.215c3.809-.87 7.077-.496 9.713 1.115.293.18.385.563.206.856zm1.224-2.724a.78.78 0 01-1.072.257c-2.687-1.652-6.785-2.13-9.965-1.166a.78.78 0 01-.452-1.493c3.632-1.102 8.147-.568 11.233 1.328a.78.78 0 01.256 1.074zm.105-2.835c-3.223-1.914-8.54-2.09-11.618-1.156a.935.935 0 11-.542-1.79c3.532-1.072 9.404-.865 13.115 1.338a.935.935 0 01-.955 1.608z" />
+              </svg>
+              <span>Spotify Sync</span>
+            </button>
+          )}
+        </div>
       </div>
     );
   }
@@ -399,28 +422,84 @@ export function PlaylistsView({
         </div>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3.5 sm:gap-4">
-          {playlists.map((pl) => (
-            <button
-              key={pl.id}
-              type="button"
-              onClick={() => openPlaylistDetail(pl)}
-              className="group text-left rounded-2xl border border-slate-200 dark:border-white/[0.07] bg-white dark:bg-[#131316] p-3 transition-transform duration-150 hover:-translate-y-0.5"
-            >
-              <div className="aspect-square rounded-xl overflow-hidden bg-zinc-900 mb-3">
-                <ArtworkImage
-                  src={pl.coverUrl}
-                  alt={pl.name}
-                  className="w-full h-full transition-transform duration-300 group-hover:scale-105"
-                />
+          {playlists.map((pl) => {
+            const confirming = confirmDeleteId === pl.id;
+            return (
+              <div
+                key={pl.id}
+                role="button"
+                tabIndex={0}
+                onClick={() => {
+                  if (!confirming) openPlaylistDetail(pl);
+                }}
+                onKeyDown={(e) => {
+                  if ((e.key === 'Enter' || e.key === ' ') && !confirming) {
+                    e.preventDefault();
+                    openPlaylistDetail(pl);
+                  }
+                }}
+                className="group relative text-left rounded-2xl border border-slate-200 dark:border-white/[0.07] bg-white dark:bg-[#131316] p-3 transition-transform duration-150 hover:-translate-y-0.5 cursor-pointer"
+              >
+                <div className="relative aspect-square rounded-xl overflow-hidden bg-zinc-900 mb-3">
+                  <ArtworkImage
+                    src={pl.coverUrl}
+                    alt={pl.name}
+                    className="w-full h-full transition-transform duration-300 group-hover:scale-105"
+                  />
+                  {confirming ? (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="absolute inset-0 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center gap-2 p-3 text-center"
+                    >
+                      <span className="text-xs font-semibold text-white">
+                        Delete playlist?
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const name = pl.name;
+                            setConfirmDeleteId(null);
+                            await deletePlaylist(pl.id);
+                            onNotify(`Deleted "${name}"`);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-[11px] font-semibold text-white cursor-pointer"
+                        >
+                          Delete
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-[11px] font-medium text-white cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setConfirmDeleteId(pl.id);
+                      }}
+                      title="Delete playlist"
+                      aria-label={`Delete playlist ${pl.name}`}
+                      className="absolute top-2 right-2 w-8 h-8 rounded-full bg-black/65 hover:bg-rose-600 text-white/90 hover:text-white flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-all cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+                <div className="text-sm font-semibold truncate text-slate-900 dark:text-white">
+                  {pl.name}
+                </div>
+                <div className="text-xs text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
+                  {pl.trackCount} {pl.trackCount === 1 ? 'track' : 'tracks'}
+                </div>
               </div>
-              <div className="text-sm font-semibold truncate text-slate-900 dark:text-white">
-                {pl.name}
-              </div>
-              <div className="text-xs text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                {pl.trackCount} {pl.trackCount === 1 ? 'track' : 'tracks'}
-              </div>
-            </button>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

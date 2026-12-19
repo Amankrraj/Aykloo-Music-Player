@@ -4,9 +4,14 @@
 :root {
   --auris-accent: #e59866;
   --auris-accent-rgb: 229, 152, 102;
+  --auris-secondary-rgb: 120, 140, 210;
+  --auris-aura-core-rgb: 245, 204, 174;
   --auris-accent-contrast: #09090b;
   --auris-glow-primary: rgba(229, 152, 102, 0.24);
   --auris-glow-secondary: rgba(120, 140, 210, 0.16);
+  --weather-tint-rgb: 99, 102, 241;
+  --weather-glow-rgb: 251, 191, 36;
+  --weather-tint-alpha: 0.14;
 }
 
 @layer base {
@@ -92,6 +97,377 @@ input[type='range'].auris-slider::-moz-range-thumb {
 .auris-eq-bar {
   transform-origin: bottom;
   animation: auris-eq 0.9s ease-in-out infinite;
+}
+
+/* AI Studio–inspired Search Keyboard & Focus Halo Animations */
+@keyframes ai-studio-halo-spin {
+  0% {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  100% {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+@keyframes ai-studio-orb-breathe {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.92;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+}
+
+@keyframes ai-studio-bar-settle {
+  0% {
+    transform: translate3d(0, 6px, 0) scale(0.985);
+  }
+  60% {
+    transform: translate3d(0, -2px, 0) scale(1.008);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.ai-studio-glow-shell {
+  position: relative;
+  overflow: hidden;
+  border-radius: 9999px;
+}
+
+.ai-studio-glow-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 240%;
+  height: 240%;
+  background: conic-gradient(
+    from 0deg,
+    rgba(66, 133, 244, 0.95),
+    rgba(168, 85, 247, 0.9),
+    rgba(255, 59, 48, 0.9),
+    rgba(245, 158, 11, 0.85),
+    rgba(66, 133, 244, 0.95)
+  );
+  animation: ai-studio-halo-spin 3.8s linear infinite;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+}
+
+.ai-studio-glow-shell[data-active='true'] .ai-studio-glow-ring {
+  opacity: 1;
+}
+
+.ai-studio-orb-ring {
+  position: absolute;
+  inset: -2px;
+  border-radius: 9999px;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.92);
+  transition:
+    opacity 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ai-studio-orb-ring[data-active='true'] {
+  opacity: 1;
+  transform: scale(1);
+  animation: ai-studio-orb-breathe 2.4s ease-in-out infinite;
+}
+
+.ai-studio-bar-settle {
+  animation: ai-studio-bar-settle 340ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Home-style smooth section entrance animation */
+@keyframes auris-section-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.auris-section-in {
+  animation: auris-section-in 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Now Playing Disk: smooth vinyl spin, dual-tone radial pulsing aura & specular sheen */
+@keyframes auris-disk-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes auris-aura-pulse-primary {
+  0%, 100% {
+    transform: scale(0.95);
+    opacity: 0.56;
+  }
+  50% {
+    transform: scale(1.13);
+    opacity: 0.92;
+  }
+}
+
+@keyframes auris-aura-pulse-secondary {
+  0%, 100% {
+    transform: scale(1.08) rotate(0deg);
+    opacity: 0.42;
+  }
+  50% {
+    transform: scale(0.94) rotate(18deg);
+    opacity: 0.78;
+  }
+}
+
+@keyframes auris-specular-sweep {
+  0% {
+    transform: rotate(-18deg) scale(1.04);
+    opacity: 0.42;
+  }
+  50% {
+    transform: rotate(16deg) scale(1.08);
+    opacity: 0.72;
+  }
+  100% {
+    transform: rotate(-18deg) scale(1.04);
+    opacity: 0.42;
+  }
+}
+
+@keyframes auris-sheen-glide {
+  0% {
+    transform: translate3d(-135%, -10%, 0) rotate(24deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.45;
+  }
+  55% {
+    opacity: 0.25;
+  }
+  75%, 100% {
+    transform: translate3d(145%, 10%, 0) rotate(24deg);
+    opacity: 0;
+  }
+}
+
+.auris-disk-spin {
+  animation: auris-disk-spin 22s linear infinite;
+  will-change: transform;
+}
+
+.auris-disk-spin[data-playing='false'] {
+  animation-play-state: paused;
+}
+
+.auris-aura-primary {
+  animation: auris-aura-pulse-primary 4.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.auris-aura-secondary {
+  animation: auris-aura-pulse-secondary 6.2s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.auris-aura-primary[data-playing='false'],
+.auris-aura-secondary[data-playing='false'] {
+  animation-play-state: paused;
+}
+
+.auris-specular-conic {
+  animation: auris-specular-sweep 7.5s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.auris-specular-conic[data-playing='false'] {
+  animation-play-state: paused;
+}
+
+.auris-sheen-glide {
+  animation: auris-sheen-glide 5.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.auris-sheen-glide[data-playing='false'] {
+  animation-play-state: paused;
+  opacity: 0;
+}
+
+/* Animated Now Playing Card: gentle levitation, breathing & luminous edge sweep */
+@keyframes auris-card-float {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0) rotate(-0.6deg) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0) rotate(0.6deg) scale(1.018);
+  }
+}
+
+@keyframes auris-card-in {
+  from {
+    opacity: 0.45;
+    transform: scale(0.94) translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes auris-card-rim-spin {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+@keyframes auris-ice-card-shimmer {
+  0%, 100% {
+    opacity: 0.45;
+    transform: translate3d(-18%, 0, 0);
+  }
+  50% {
+    opacity: 0.9;
+    transform: translate3d(18%, 0, 0);
+  }
+}
+
+.auris-card-float {
+  animation: auris-card-float 5.2s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  will-change: transform;
+}
+
+.auris-card-float[data-playing='false'] {
+  animation-play-state: paused;
+}
+
+.auris-card-in {
+  animation: auris-card-in 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.auris-card-rim-spin {
+  animation: auris-card-rim-spin 9s linear infinite;
+  will-change: transform;
+}
+
+.auris-card-rim-spin[data-playing='false'] {
+  animation-play-state: paused;
+}
+
+.auris-ice-card-shimmer {
+  animation: auris-ice-card-shimmer 4.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+/* Full-screen Now Playing card gentle alive breathing zoom */
+@keyframes auris-fullcard-breathe {
+  0%, 100% {
+    transform: scale(1.02) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.07) translate3d(0, -1.2%, 0);
+  }
+}
+
+.auris-fullcard-breathe {
+  animation: auris-fullcard-breathe 12s ease-in-out infinite;
+  will-change: transform;
+}
+
+.auris-fullcard-breathe[data-playing='false'] {
+  animation-play-state: paused;
+}
+
+/* Active live lyric line: smooth scale pulse & radiant glow */
+@keyframes auris-lyric-pulse {
+  0%, 100% {
+    transform: scale(1.01);
+  }
+  50% {
+    transform: scale(1.045);
+  }
+}
+
+@keyframes auris-lyric-glow {
+  0%, 100% {
+    filter:
+      drop-shadow(0 0 10px rgba(var(--auris-accent-rgb), 0.34))
+      drop-shadow(0 0 22px rgba(var(--auris-accent-rgb), 0.2));
+  }
+  50% {
+    filter:
+      drop-shadow(0 0 18px rgba(var(--auris-accent-rgb), 0.72))
+      drop-shadow(0 0 34px rgba(255, 255, 255, 0.34));
+  }
+}
+
+.auris-lyric-active-pulse {
+  transform-origin: left center;
+  animation: auris-lyric-pulse 2.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+.auris-lyric-active-pulse[data-playing='false'] {
+  animation-play-state: paused;
+}
+
+.auris-lyric-active-glow {
+  animation: auris-lyric-glow 2.2s ease-in-out infinite;
+  will-change: filter;
+}
+
+.auris-lyric-active-glow[data-playing='false'] {
+  animation-play-state: paused;
+  filter: drop-shadow(0 0 10px rgba(var(--auris-accent-rgb), 0.24));
+}
+
+/* Crisp floating menu pop-in & full-screen player entrance */
+@keyframes auris-menu-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes auris-overlay-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.auris-menu-in {
+  animation: auris-menu-in 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.auris-overlay-in {
+  animation: auris-overlay-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .reduced-motion *,
